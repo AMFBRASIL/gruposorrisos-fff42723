@@ -448,7 +448,7 @@ function MeuEstoquePage() {
 
             {/* Body: Left Rail + Main Content */}
             <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-              <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-border bg-muted/20 p-4 flex flex-col justify-between gap-4 overflow-y-auto">
+              <aside className="w-full md:w-64 shrink-0 max-h-[30dvh] md:max-h-none border-b md:border-b-0 md:border-r border-border bg-muted/20 p-4 flex flex-col justify-between gap-4 overflow-y-auto">
                 <div className="space-y-1.5">
                   <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     Seções da filial

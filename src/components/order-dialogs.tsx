@@ -18,7 +18,7 @@ import { WizardShell, WizardFooter, OptionCard } from "@/components/erp-wizard";
 import { StockCodeScanner } from './stock-code-scanner';
 import { fefo } from '@/lib/stock-intelligence';
 import { Leaf, Gauge, Flame, Siren, ChevronLeft, ChevronRight, ShoppingCart } from "lucide-react";
-import { Check, Search, Trash2, ClipboardList, PackageSearch, FileCheck2 } from "lucide-react";
+import { Check, CheckCircle2, Lock, Printer, Search, Trash2, ClipboardList, PackageSearch, FileCheck2 } from "lucide-react";
 import { Upload, Store, ClipboardPenLine } from 'lucide-react';
 import { OrderCsvImport } from './order-csv-import';
 import { OrderReview } from './order-review';
@@ -112,7 +112,7 @@ export function NewOrderDialog({ open, onClose, initial }: { open: boolean; onCl
 
         {/* Body: left steps rail + right content */}
         <div className="flex flex-1 min-h-0 flex-col md:flex-row">
-          <aside className="shrink-0 md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-x-auto md:overflow-y-auto">
+          <aside className="shrink-0 max-h-[30dvh] md:max-h-none md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-auto">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-3 hidden md:block">
               Etapas do pedido
             </div>
@@ -289,6 +289,13 @@ export function OrderSheet({ order, onClose, onEdit }: { order: Order | null; on
   const activeStep = o.workflow?.steps[o.workflow.index];
   const place = stageCursor(o.workflow);
   const closed = ["cancelado", "rejeitado", "concluido"].includes(o.status);
+  const isCompleted = o.status === "concluido";
+  const protocol = `PRT-${o.number}`;
+  const lastEvent = o.events[o.events.length - 1];
+  const completedAt = lastEvent?.at
+    ? `${new Date(lastEvent.at).toLocaleDateString("pt-BR")} às ${new Date(lastEvent.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
+    : o.desiredDate.split("-").reverse().join("/");
+  const completedBy = lastEvent?.userId ? userName(lastEvent.userId) : userName(o.requesterId);
   const canMove = !closed && ses.can("pedidos.aprovar", o.branchId) && !!place && !place.finished;
   const mayApprove = activeStep ? workflowAssignee(activeStep, ses.user, erp.roles, o.branchId) : ses.can('pedidos.aprovar', o.branchId);
   const done = (e: string | null | Promise<string | null>, msg: string) => { void Promise.resolve(e).then(error => { if (error) return toast.error(error); toast.success(msg); setQty({}); setNote(""); }); };
@@ -326,10 +333,23 @@ export function OrderSheet({ order, onClose, onEdit }: { order: Order | null; on
               <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-mono text-sky-200">
                 {o.number}
               </span>
-              <Badge variant="outline" className="text-[11px] border-white/20 bg-white/10 text-white">
+              <Badge
+                variant="outline"
+                className={
+                  isCompleted
+                    ? "text-[11px] border-emerald-400/40 bg-emerald-500/20 text-emerald-200 inline-flex items-center gap-1"
+                    : "text-[11px] border-white/20 bg-white/10 text-white"
+                }
+              >
+                {isCompleted && <CheckCircle2 className="h-3 w-3" />}
                 {statusLabels[o.status]}
               </Badge>
-              {place?.current && (
+              {isCompleted && (
+                <Badge variant="outline" className="text-[11px] border-white/20 bg-white/10 text-slate-100 font-mono">
+                  Protocolo: {protocol}
+                </Badge>
+              )}
+              {!isCompleted && place?.current && (
                 <Badge variant="outline" className="text-[11px] border-emerald-400/30 bg-emerald-500/15 text-emerald-200">
                   Etapa: {place.current.name}
                 </Badge>
@@ -362,7 +382,7 @@ export function OrderSheet({ order, onClose, onEdit }: { order: Order | null; on
 
         {/* Body: left rail + right content */}
         <div className="flex flex-1 min-h-0 flex-col md:flex-row">
-          <aside className="shrink-0 md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-x-auto md:overflow-y-auto">
+          <aside className="shrink-0 max-h-[30dvh] md:max-h-none md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-auto">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-3 hidden md:block">
               Seções do pedido
             </div>
@@ -407,6 +427,48 @@ export function OrderSheet({ order, onClose, onEdit }: { order: Order | null; on
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-sm">
               {section === "visao" && (
                 <>
+                  {isCompleted && (
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                          <div className="h-9 w-9 rounded-xl bg-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
+                            <CheckCircle2 className="h-5 w-5" />
+                          </div>
+                          <div>
+                            <div className="text-sm font-semibold text-foreground flex items-center gap-2">
+                              Pedido concluído e encerrado
+                              <Badge variant="outline" className="text-[10px] border-emerald-500/40 text-emerald-700 bg-emerald-500/10">
+                                <Lock className="h-2.5 w-2.5 mr-1" />
+                                Somente leitura
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              Este pedido já foi finalizado e não permite mais edições, alterações de itens ou novas ações.
+                            </p>
+                          </div>
+                        </div>
+                        <Button type="button" size="sm" variant="outline" onClick={() => window.print()}>
+                          <Printer className="h-3.5 w-3.5 mr-1.5" />
+                          Imprimir protocolo
+                        </Button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-emerald-500/20 text-xs">
+                        <div className="rounded-lg bg-background/70 px-3 py-2">
+                          <div className="text-[11px] text-muted-foreground">Protocolo de conclusão</div>
+                          <div className="font-mono font-semibold text-foreground mt-0.5">{protocol}</div>
+                        </div>
+                        <div className="rounded-lg bg-background/70 px-3 py-2">
+                          <div className="text-[11px] text-muted-foreground">Concluído em</div>
+                          <div className="font-semibold text-foreground mt-0.5">{completedAt}</div>
+                        </div>
+                        <div className="rounded-lg bg-background/70 px-3 py-2">
+                          <div className="text-[11px] text-muted-foreground">Registrado por</div>
+                          <div className="font-semibold text-foreground mt-0.5 truncate">{completedBy}</div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
                     {[["Filial", branchName(o.branchId)], ["Atendimento", branchName(o.sourceId)], ["Solicitante", userName(o.requesterId)], ["Data desejada", o.desiredDate.split("-").reverse().join("/")]].map(([k, v]) => (
                       <div key={k} className="rounded-xl border border-border bg-card p-3">
@@ -432,22 +494,39 @@ export function OrderSheet({ order, onClose, onEdit }: { order: Order | null; on
 
               {section === "historico" && (
                 <>
-                  <Textarea aria-label="Observação da decisão" placeholder="Observação / motivo / divergência" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} rows={2} />
-                  <div className="flex flex-wrap gap-2">
-                    {(o.status === "rascunho" || o.status === "correcao") && o.requesterId === ses.user.id && <><Button variant="outline" onClick={() => onEdit(o)}>Editar</Button><Button onClick={() => done(actions.submit(o.id), "Pedido enviado")}>Enviar</Button></>}
-                    {o.status === "enviado" && mayApprove && <>
-                      <Button onClick={() => done(actions.approve(o.id, all(), note), "Aprovação registrada")}>{activeStep ? 'Aprovar etapa' : 'Aprovar'}</Button>
-                      <Button variant="outline" onClick={() => done(actions.reject(o.id, note, true), "Correção solicitada")}>Solicitar correção</Button>
-                      <Button variant="outline" className="text-destructive" onClick={() => done(actions.reject(o.id, note), "Pedido rejeitado")}>Rejeitar</Button></>}
-                    {(o.status === "aprovado" || o.status === "separacao") && ses.can("pedidos.separar", o.sourceId) && <Button onClick={() => done(actions.pick(o.id, all()), "Separação registrada")}>Registrar separação</Button>}
-                    {o.status === "separacao" && ses.can("pedidos.expedir", o.sourceId) && <Button onClick={() => done(actions.ship(o.id), "Pedido expedido")}>Expedir</Button>}
-                    {(o.status === "transporte" || o.status === "recebido_parcial") && ses.can("pedidos.receber", o.branchId) && <Button onClick={() => done(actions.receive(o.id, all(), note), "Recebimento registrado")}>Confirmar recebimento</Button>}
-                    {o.status === "recebido_parcial" && ses.can("pedidos.receber", o.branchId) && <Button variant="outline" onClick={() => done(actions.close(o.id, note), "Pedido encerrado com divergência")}>Encerrar com divergência</Button>}
-                    {["rascunho", "enviado", "correcao", "aprovado"].includes(o.status) && <Button variant="ghost" className="text-destructive" onClick={() => done(actions.cancel(o.id, note), "Pedido cancelado")}>Cancelar</Button>}
-                    <Button variant="ghost" onClick={() => { void actions.duplicate(o.id).then(r => { if (r.ok) toast.success(`Rascunho ${r.order.number} criado`); else toast.error(r.error); }); }}>Duplicar</Button>
-                    <Button variant="ghost" onClick={() => window.print()}>Imprimir</Button>
-                  </div>
-                  <OrderActivity key={o.id} events={o.events} initialNotes={o.notes} onComment={async text => { const error = await actions.comment(o.id, text); if (error) { toast.error(error); return false; } toast.success('Observação adicionada'); return true; }} />
+                  {isCompleted ? (
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
+                        <Lock className="h-4 w-4 text-emerald-600 shrink-0" />
+                        <span>
+                          Pedido concluído sob protocolo <strong className="font-mono text-foreground">{protocol}</strong>. Edições e novas ações estão bloqueadas.
+                        </span>
+                      </div>
+                      <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
+                        <Printer className="h-3.5 w-3.5 mr-1.5" />
+                        Imprimir protocolo
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <Textarea aria-label="Observação da decisão" placeholder="Observação / motivo / divergência" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} rows={2} />
+                      <div className="flex flex-wrap gap-2">
+                        {(o.status === "rascunho" || o.status === "correcao") && o.requesterId === ses.user.id && <><Button variant="outline" onClick={() => onEdit(o)}>Editar</Button><Button onClick={() => done(actions.submit(o.id), "Pedido enviado")}>Enviar</Button></>}
+                        {o.status === "enviado" && mayApprove && <>
+                          <Button onClick={() => done(actions.approve(o.id, all(), note), "Aprovação registrada")}>{activeStep ? 'Aprovar etapa' : 'Aprovar'}</Button>
+                          <Button variant="outline" onClick={() => done(actions.reject(o.id, note, true), "Correção solicitada")}>Solicitar correção</Button>
+                          <Button variant="outline" className="text-destructive" onClick={() => done(actions.reject(o.id, note), "Pedido rejeitado")}>Rejeitar</Button></>}
+                        {(o.status === "aprovado" || o.status === "separacao") && ses.can("pedidos.separar", o.sourceId) && <Button onClick={() => done(actions.pick(o.id, all()), "Separação registrada")}>Registrar separação</Button>}
+                        {o.status === "separacao" && ses.can("pedidos.expedir", o.sourceId) && <Button onClick={() => done(actions.ship(o.id), "Pedido expedido")}>Expedir</Button>}
+                        {(o.status === "transporte" || o.status === "recebido_parcial") && ses.can("pedidos.receber", o.branchId) && <Button onClick={() => done(actions.receive(o.id, all(), note), "Recebimento registrado")}>Confirmar recebimento</Button>}
+                        {o.status === "recebido_parcial" && ses.can("pedidos.receber", o.branchId) && <Button variant="outline" onClick={() => done(actions.close(o.id, note), "Pedido encerrado com divergência")}>Encerrar com divergência</Button>}
+                        {["rascunho", "enviado", "correcao", "aprovado"].includes(o.status) && <Button variant="ghost" className="text-destructive" onClick={() => done(actions.cancel(o.id, note), "Pedido cancelado")}>Cancelar</Button>}
+                        <Button variant="ghost" onClick={() => { void actions.duplicate(o.id).then(r => { if (r.ok) toast.success(`Rascunho ${r.order.number} criado`); else toast.error(r.error); }); }}>Duplicar</Button>
+                        <Button variant="ghost" onClick={() => window.print()}>Imprimir</Button>
+                      </div>
+                    </>
+                  )}
+                  <OrderActivity key={o.id} events={o.events} initialNotes={o.notes} readOnly={isCompleted} onComment={async text => { const error = await actions.comment(o.id, text); if (error) { toast.error(error); return false; } toast.success('Observação adicionada'); return true; }} />
                 </>
               )}
             </div>

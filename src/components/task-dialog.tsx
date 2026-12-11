@@ -276,9 +276,9 @@ export function TaskDialog({ task: taskProp, onClose }: { task: Task | null; onC
         </div>
 
         {/* Body */}
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_300px_320px] overflow-hidden mt-4" style={{ maxHeight: "calc(94vh - 260px)" }}>
+        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto mt-4 md:grid md:grid-cols-[1fr_300px_320px] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
           {/* Main */}
-          <div className="overflow-y-auto">
+          <div className="shrink-0 overflow-y-auto">
             <Tabs value={tab} onValueChange={setTab} className="w-full">
               <div className="px-6 pt-2 border-b border-border sticky top-0 bg-background z-10">
                 <TabsList className="bg-transparent p-0 h-auto gap-1 flex-wrap">
@@ -538,7 +538,7 @@ export function TaskDialog({ task: taskProp, onClose }: { task: Task | null; onC
           </div>
 
           {/* Sidebar */}
-          <aside className="border-l border-border bg-muted/20 p-5 space-y-4 overflow-y-auto">
+          <aside className="shrink-0 border-l border-border bg-muted/20 p-5 space-y-4 overflow-y-auto">
 
             <div>
               <label className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">Responsável</label>

@@ -10,7 +10,7 @@ function when(value: string) {
   return `${date.toLocaleDateString('pt-BR')} · ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-export function OrderActivity({ events, initialNotes, onComment }: { events: WorkflowEvent[]; initialNotes: string; onComment: (text: string) => boolean | Promise<boolean> }) {
+export function OrderActivity({ events, initialNotes, onComment, readOnly = false }: { events: WorkflowEvent[]; initialNotes: string; onComment: (text: string) => boolean | Promise<boolean>; readOnly?: boolean }) {
   const [text, setText] = useState('');
   const [history, setHistory] = useState(false);
   const comments = events.filter((event) => event.action === 'Observação adicionada');
@@ -31,8 +31,12 @@ export function OrderActivity({ events, initialNotes, onComment }: { events: Wor
         ))}
         {!initialNotes && !comments.length && <li className="text-sm text-muted-foreground">Nenhuma informação enviada ainda.</li>}
       </ol>
-      <Textarea aria-label="Informação ao fornecedor" placeholder="Escreva uma informação para quem está cuidando deste pedido" maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} />
-      <div className="flex justify-end"><Button disabled={!text.trim()} size="sm" onClick={send}><Send className="mr-2 h-4 w-4" />Incluir observação</Button></div>
+      {!readOnly && (
+        <>
+          <Textarea aria-label="Informação ao fornecedor" placeholder="Escreva uma informação para quem está cuidando deste pedido" maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} />
+          <div className="flex justify-end"><Button disabled={!text.trim()} size="sm" onClick={send}><Send className="mr-2 h-4 w-4" />Incluir observação</Button></div>
+        </>
+      )}
       <button type="button" className="inline-flex items-center gap-2 text-sm text-muted-foreground" onClick={() => setHistory((open) => !open)}><History className="h-4 w-4" />{history ? 'Ocultar histórico' : `Histórico (${events.length})`}</button>
       {history && <ol className="space-y-3 border-l border-border ml-2">{events.map((event, index) => <li key={`${event.at}-${index}`} className="pl-4"><div className="text-sm font-medium">{event.action}</div><div className="text-xs text-muted-foreground">{when(event.at)} · {userName(event.userId)}</div>{event.note && <p className="mt-1 whitespace-pre-wrap text-sm">{event.note}</p>}</li>)}{!events.length && <li className="pl-4 text-sm text-muted-foreground">Nenhum registro.</li>}</ol>}
     </section>

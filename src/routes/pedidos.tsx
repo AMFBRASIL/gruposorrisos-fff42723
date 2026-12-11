@@ -360,7 +360,7 @@ function PedidosPage() {
 
       {newOpen && <NewOrderDialog open onClose={() => setNewOpen(false)} initial={editing} />}
       {supplierOpen && <SupplierOrderDetail id={supplierOpen} onClose={() => setSupplierOpen(null)} />}
-      <OrderSheet key={open?.id ?? "closed"} order={open} onClose={() => setOpenId(null)} onEdit={(o) => { setOpenId(null); setEditing(o); setNewOpen(true); }} />
+      <OrderSheet key={open?.id ?? "closed"} order={open} onClose={() => setOpenId(null)} onEdit={(o) => { if (o.status === "concluido") return; setOpenId(null); setEditing(o); setNewOpen(true); }} />
     </AppShell>
   );
 }

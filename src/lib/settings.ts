@@ -26,12 +26,15 @@ export type SettingsSnapshot = {
     seguranca: string;
     remetente: string;
     nome: string;
+    replyTo?: string;
     dominio: string;
     regiao: string;
     resumo: boolean;
     executivo: boolean;
     assinatura: boolean;
     status: string;
+    chaveCadastrada?: string;
+    senhaCadastrada?: boolean;
   };
   integrations: { active: number; items: { servico: string; url: string; configured: boolean }[] };
   ai: { modo: string; assistente: boolean; priorizacao: boolean; resumos: boolean };
@@ -92,6 +95,13 @@ export async function saveSettings(module: string, draft: SettingsDraft) {
   emit();
   applySettings(result.settings);
   return result;
+}
+
+export async function testEmailSettings(to: string, draft: SettingsDraft) {
+  return authed<{ ok: boolean; status: string; notice: string; error: string | null }>("/api/settings/email/test", {
+    method: "POST",
+    body: JSON.stringify({ to, ...draft }),
+  });
 }
 
 export function resetSettings() {
@@ -180,10 +190,13 @@ export function wizardSeed(module: string, current: SettingsSnapshot): SettingsS
       seguranca: current.email.seguranca || "TLS",
       remetente: current.email.remetente,
       nome: current.email.nome || "Grupo Sorrisos",
+      replyTo: current.email.replyTo || "",
       dominio: current.email.dominio,
       regiao: current.email.regiao || "us-east-1",
       senha: "",
       apikey: "",
+      chaveCadastrada: current.email.chaveCadastrada || "",
+      senhaCadastrada: current.email.senhaCadastrada ? "1" : "",
       accesskey: "",
       secretkey: "",
     });
@@ -195,6 +208,7 @@ export function wizardSeed(module: string, current: SettingsSnapshot): SettingsS
     const api = {
       remetente: current.email.remetente,
       nome: current.email.nome || "Grupo Sorrisos",
+      replyTo: current.email.replyTo || "",
       dominio: current.email.dominio,
       regiao: current.email.regiao || "us-east-1",
       apikey: "",

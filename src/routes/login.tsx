@@ -38,8 +38,9 @@ function LoginPage() {
     try {
       const user = await login({ email, password, remember });
       const isSupplier =
+        user.userType === "fornecedor" ||
         user.profileName?.toLowerCase() === "fornecedor" ||
-        (user.allowedPages.length > 0 && user.allowedPages.every((p) => p === "/portal-cliente" || p === "/portal-fornecedor"));
+        (user.pages.length > 0 && user.pages.every((p) => p === "/portal-cliente" || p === "/portal-fornecedor"));
       await navigate({ to: isSupplier ? "/portal-cliente" : "/" });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Não foi possível entrar.");

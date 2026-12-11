@@ -148,7 +148,7 @@ export function SupplierOrderDetail({ id, onClose }: { id: string; onClose: () =
 
           {/* Body: left rail + right content */}
           <div className="flex flex-1 min-h-0 flex-col md:flex-row">
-            <aside className="shrink-0 md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-x-auto md:overflow-y-auto">
+            <aside className="shrink-0 max-h-[30dvh] md:max-h-none md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-auto">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-3 hidden md:block">
                 Seções do pedido
               </div>
@@ -208,7 +208,7 @@ export function SupplierOrderDetail({ id, onClose }: { id: string; onClose: () =
                         </div>
                       ))}
                     </div>
-                    <OrderStageBoard workflow={r.workflow} canAdvance={canMove} busy={busy} askRef={askStage} onAdvance={advance} />
+                    <OrderStageBoard workflow={r.workflow} canAdvance={canMove} busy={busy} askRef={askStage} onAdvance={async (text) => { await advance(text); }} />
                     <ProcurementContext branchId={r.branchId} items={items} excludeId={r.purchaseId ?? r.id} />
                     {r.purchaseId && (
                       <Button variant="outline" onClick={() => setTrace(true)}>

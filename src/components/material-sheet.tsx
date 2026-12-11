@@ -240,7 +240,7 @@ export function MaterialFormSheet({
         {/* Body: left steps rail + right content */}
         <div className="flex flex-1 min-h-0 flex-col md:flex-row">
           {/* Left steps rail */}
-          <aside className="shrink-0 md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-x-auto md:overflow-y-auto">
+          <aside className="shrink-0 max-h-[30dvh] md:max-h-none md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-auto">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-3 hidden md:block">
               Etapas do cadastro
             </div>
@@ -1089,7 +1089,7 @@ export function MaterialDetailSheet({
                     {usage.daily > 0 ? `${usage.daily.toFixed(1)}/dia` : "Sem consumo"}
                   </div>
                   <div className="mt-1 text-[11px] text-muted-foreground">
-                    {usage.coverageDays != null ? `~${usage.coverageDays} dias de cobertura` : "Sem previsão"}
+                    {usage.coverage != null ? `~${usage.coverage} dias de cobertura` : "Sem previsão"}
                   </div>
                 </div>
                 <div className="rounded-xl border border-border bg-card p-3.5">

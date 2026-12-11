@@ -176,7 +176,7 @@ export function stockAlerts(scope: string[]) {
 }
 
 export const addManufacturer = (input: { name: string; tradeName?: string; cnpj?: string; email?: string; phone?: string }) =>
-  mutate("/api/stock/manufacturers", input, "POST");
+  commit("/api/stock/manufacturers", input, "POST");
 export const addCategory = (input: { name: string; requiresCa: boolean }) =>
   commit("/api/stock/categories", input, "POST");
 

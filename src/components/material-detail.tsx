@@ -5,7 +5,8 @@ import { brl, clinics, daysUntil, getClinic, getMaterial, transferLabels, useAdv
 import { abcClassification, demand } from "@/lib/stock-intelligence";
 import type { Material } from "@/lib/stock";
 import { ArrowLeftRight, Boxes, CalendarClock, ClipboardList, Package, Pencil, ShieldCheck, Warehouse } from "lucide-react";
-import type { LucideIcon, ReactNode } from "react";
+import type { ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 
 const dateOf = (value?: string) => {
   if (!value) return "—";

@@ -257,6 +257,29 @@ export class SettingsService {
     return { secret, notice: "Token criado. Copie agora; ele não será mostrado de novo." };
   }
 
+  async testEmail(user: AuthUser, to: string, draft?: SettingsDraft) {
+    this.assertManager(user);
+    const recipient = to.trim().toLowerCase();
+    if (!isEmail(recipient)) throw new AppError(400, "VALIDATION", "Informe um e-mail de destino válido.");
+    const bundle = await this.repository.readMailBundle();
+    const config = draft
+      ? this.mergeMail(
+          bundle,
+          draft,
+          draft.selections.metodo === "smtp" ? "smtp" : "api",
+          isMailProvider(draft.selections.provedor ?? "") ? draft.selections.provedor! : bundle.config.provider || "resend",
+          checked(draft.toggles.assinatura, bundle.signature),
+        ).config
+      : bundle.config;
+    const confirmed = await this.confirm(config, recipient);
+    return {
+      ok: confirmed.status === "ativo",
+      status: confirmed.status,
+      notice: confirmed.notice,
+      error: confirmed.error,
+    };
+  }
+
   private async saveEmail(user: AuthUser, draft: SettingsDraft, ip: string | null) {
     const bundle = await this.repository.readMailBundle();
     const method = draft.selections.metodo === "smtp" ? "smtp" : "api";
@@ -296,6 +319,7 @@ export class SettingsService {
     const values = draft.values;
     const from = (values.remetente ?? bundle.public.from).trim().toLowerCase();
     const fromName = values.nome !== undefined ? (values.nome.trim() || "Grupo Sorrisos") : bundle.public.fromName;
+    const replyTo = values.replyTo !== undefined ? values.replyTo.trim().toLowerCase() : (bundle.public.replyTo ?? "");
     const host = values.host !== undefined ? values.host.trim() : bundle.public.host;
     const portText = values.porta !== undefined ? values.porta.trim() : bundle.public.port;
     const userName = values.usuario !== undefined ? values.usuario.trim() : bundle.public.user;
@@ -353,7 +377,7 @@ export class SettingsService {
       config,
       secrets,
       status: previous.status,
-      public: { host, port: String(port ?? bundle.public.port), user: userName, security, from, fromName, domain, region },
+      public: { host, port: String(port ?? bundle.public.port), user: userName, security, from, fromName, replyTo, domain, region },
     };
   }
 

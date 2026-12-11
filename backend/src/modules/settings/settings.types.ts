@@ -56,7 +56,7 @@ export type MailBundle = {
     region: string;
   };
   secrets: Record<string, MailSecretSlot>;
-  public: { host: string; port: string; user: string; security: string; from: string; fromName: string; domain: string; region: string };
+  public: { host: string; port: string; user: string; security: string; from: string; fromName: string; replyTo?: string; domain: string; region: string };
   weekly: boolean;
   executive: boolean;
   signature: boolean;

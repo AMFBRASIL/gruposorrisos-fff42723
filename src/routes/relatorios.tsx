@@ -310,7 +310,7 @@ function ReportsPage() {
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
           <StockStat label="Capital em Estoque" value={brl(topKpis.totalValue)} icon={Wallet} tone="info" />
           <StockStat label="Itens Abaixo do Mínimo" value={topKpis.lowCount} icon={TrendingDown} tone={topKpis.lowCount > 0 ? "warning" : "success"} />
-          <StockStat label="Lotes Vencendo (≤30d)" value={topKpis.expiring30} icon={CalendarClock} tone={topKpis.expiring30 > 0 ? "danger" : "success"} />
+          <StockStat label="Lotes Vencendo (≤30d)" value={topKpis.expiring30} icon={CalendarClock} tone={topKpis.expiring30 > 0 ? "destructive" : "success"} />
           <StockStat label="Movimentações Registradas" value={topKpis.totalMovements} icon={ArrowLeftRight} />
         </div>
 
@@ -644,25 +644,34 @@ function ReportBuilderSheet({
 
     if (report.id === "inventarios") {
       const clinicIds = new Set(targetClinics.map((c) => c.id));
-      const invs = st.inventories.filter((inv) => clinicIds.has(inv.clinicId));
-      const totalDiffs = invs.reduce((s, i) => s + i.items.filter((it) => it.counted !== it.system).length, 0);
+      const invs = st.inventories.filter((inv) => clinicIds.has(inv.branchId));
+      const totalCounted = invs.reduce((s, i) => s + i.counted, 0);
+      const totalDiffs = invs.reduce((s, i) => s + i.divergences, 0);
+      const totalIn = invs.reduce((s, i) => s + i.valueIn, 0);
+      const totalOut = invs.reduce((s, i) => s + i.valueOut, 0);
       return {
-        headers: ["Data", "Filial", "Responsável", "Itens Contados", "Divergências", "Status"],
+        headers: ["Data", "Número", "Filial", "Responsável", "Itens Contados", "Divergências", "Entradas (R$)", "Saídas (R$)", "Modo"],
         rows: invs.map((inv) => [
           inv.date.split("-").reverse().join("/"),
-          getClinic(inv.clinicId).name,
-          inv.responsible,
-          String(inv.items.length),
-          String(inv.items.filter((it) => it.counted !== it.system).length),
-          inv.status.toUpperCase(),
+          inv.number,
+          getClinic(inv.branchId).name,
+          inv.user,
+          String(inv.counted),
+          String(inv.divergences),
+          brl(inv.valueIn),
+          brl(inv.valueOut),
+          inv.blind ? "Cego" : "Visível",
         ]),
         kpis: [
           { label: "Inventários", value: String(invs.length) },
-          { label: "Aprovados", value: String(invs.filter((i) => i.status === "aprovado").length) },
-          { label: "Em aberto", value: String(invs.filter((i) => i.status !== "aprovado").length) },
-          { label: "Total divergências", value: String(totalDiffs) },
+          { label: "Itens contados", value: String(totalCounted) },
+          { label: "Divergências", value: String(totalDiffs) },
+          { label: "Ajustes (entradas − saídas)", value: brl(totalIn - totalOut) },
         ],
-        insight: `Foram registradas ${totalDiffs} divergências acumuladas em ${invs.length} contagens físicas.`,
+        insight:
+          totalDiffs > 0
+            ? `Foram registradas ${totalDiffs} divergências em ${invs.length} contagens físicas, com impacto financeiro líquido de ${brl(totalIn - totalOut)}.`
+            : `Nenhuma divergência registrada nas ${invs.length} contagens do período.`,
       };
     }
 
@@ -783,7 +792,7 @@ function ReportBuilderSheet({
 
         {/* Body: Left Rail + Content */}
         <div className="flex flex-1 min-h-0 flex-col md:flex-row">
-          <aside className="shrink-0 md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-x-auto md:overflow-y-auto">
+          <aside className="shrink-0 max-h-[30dvh] md:max-h-none md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-auto">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-3 hidden md:block">
               Etapas do relatório
             </div>

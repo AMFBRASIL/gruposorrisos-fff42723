@@ -16,6 +16,7 @@ type MailPublic = {
   security?: string;
   from?: string;
   fromName?: string;
+  replyTo?: string;
   domain?: string;
   region?: string;
 };
@@ -178,22 +179,37 @@ export class SettingsRepository {
         visualizou: flag(platform.show_viewers),
         dias: String(platform.history_retention_days ?? 90),
       },
-      email: {
-        metodo: text(platform.mail_method) === "smtp" ? "smtp" : "api",
-        provedor: text(platform.mail_provider) || "resend",
-        host: text(mail.host),
-        porta: text(mail.port) || "587",
-        usuario: text(mail.user),
-        seguranca: text(mail.security) || "TLS",
-        remetente: text(mail.from),
-        nome: text(mail.fromName) || "Grupo Sorrisos",
-        dominio: text(mail.domain),
-        regiao: text(mail.region) || "us-east-1",
-        resumo: flag(platform.mail_weekly, true),
-        executivo: flag(platform.mail_executive, true),
-        assinatura: flag(platform.mail_signature, true),
-        status: text(platform.mail_status) || "ausente",
-      },
+      email: (() => {
+        const method = text(platform.mail_method) === "smtp" ? "smtp" : "api";
+        const provider = text(platform.mail_provider) || "resend";
+        const secrets = this.openSecrets(text(platform.mail_secrets));
+        const slot = secrets[method === "smtp" ? "smtp" : provider] ?? {};
+        const rawKey = slot.apiKey ?? "";
+        const maskedKey = rawKey.length > 8
+          ? `${rawKey.slice(0, 4)}••••••••${rawKey.slice(-4)}`
+          : rawKey.length > 0
+            ? "••••••••"
+            : "";
+        return {
+          metodo: method,
+          provedor: provider,
+          host: text(mail.host),
+          porta: text(mail.port) || "587",
+          usuario: text(mail.user),
+          seguranca: text(mail.security) || "TLS",
+          remetente: text(mail.from),
+          nome: text(mail.fromName) || "Grupo Sorrisos",
+          replyTo: text(mail.replyTo),
+          dominio: text(mail.domain),
+          regiao: text(mail.region) || "us-east-1",
+          resumo: flag(platform.mail_weekly, true),
+          executivo: flag(platform.mail_executive, true),
+          assinatura: flag(platform.mail_signature, true),
+          status: text(platform.mail_status) || "ausente",
+          chaveCadastrada: maskedKey,
+          senhaCadastrada: Boolean(slot.password),
+        };
+      })(),
       integrations: { active: items.filter((item) => item.active).length, items },
       ai: {
         modo: text(platform.ai_mode) || "equilibrado",
@@ -445,6 +461,7 @@ export class SettingsRepository {
         security: text(publicConfig.security) || "TLS",
         from: text(publicConfig.from),
         fromName: text(publicConfig.fromName) || "Grupo Sorrisos",
+        replyTo: text(publicConfig.replyTo),
         domain: text(publicConfig.domain),
         region: text(publicConfig.region) || "us-east-1",
       },

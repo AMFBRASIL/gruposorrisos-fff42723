@@ -35,5 +35,21 @@ export function registerSettingsRoutes(settings: SettingsService, auth: AuthServ
       }
       return settings.save(request.settingsUser, draft.module, draft, request.ip?.slice(0, 45) ?? null);
     });
+
+    app.post("/email/test", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
+      const schema = z.object({
+        to: z.string().trim().email("Informe um e-mail de destino válido."),
+        selections: z.record(z.string(), z.string()).optional().default({}),
+        values: z.record(z.string(), z.string()).optional().default({}),
+        toggles: z.record(z.string(), z.boolean()).optional().default({}),
+      });
+      const parsed = schema.safeParse(request.body ?? {});
+      if (!parsed.success) throw new AppError(400, "VALIDATION", parsed.error.issues[0]?.message ?? "Dados inválidos.");
+      return settings.testEmail(request.settingsUser, parsed.data.to, {
+        selections: parsed.data.selections,
+        values: parsed.data.values,
+        toggles: parsed.data.toggles,
+      });
+    });
   };
 }

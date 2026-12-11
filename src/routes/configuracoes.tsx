@@ -8,6 +8,7 @@ import {
   Users, KeyRound, Database, Sparkles, ChevronRight, Zap, Eye, Languages, GitBranch,
 } from "lucide-react";
 import { SettingsWizard, SETTINGS_WIZARDS } from "@/components/settings-wizard";
+import { EmailSettingsSheet } from "@/components/email-settings-sheet";
 import { OrderWorkflowDialog } from "@/components/order-workflow";
 import { ApiError } from "@/lib/api";
 import { reloadSessionUser } from "@/lib/auth";
@@ -152,7 +153,15 @@ function SettingsPage() {
       </div>
 
       {stagesOpen && <OrderWorkflowDialog onClose={() => setStagesOpen(false)} />}
-      {config && active && (
+      {active === "email" && (
+        <EmailSettingsSheet
+          open
+          seed={settings ? wizardSeed("email", settings) : undefined}
+          onClose={() => setActive(null)}
+          onSave={(payload) => saveModule("email", payload)}
+        />
+      )}
+      {config && active && active !== "email" && (
         <SettingsWizard
           key={active}
           open={!!active}
