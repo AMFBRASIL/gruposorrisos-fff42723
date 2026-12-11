@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { useStock, getMaterial, getClinic, brl, useStockSession, type MovementType } from "@/lib/stock-live";
 import { StockStat, ChartCard, tooltipStyle, axisProps } from "@/components/stock-ui";
 import { NewMovementWizard } from "@/components/stock-wizards";
+import { NfeImportSheet } from "@/components/nfe-import-sheet";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
-import { ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, Plus, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, Plus, Wallet, FileCode2 } from "lucide-react";
 import { useState } from "react";
 
 export const Route = createFileRoute("/movimentacoes")({
@@ -31,6 +32,7 @@ function MovPage() {
   const s = useStock();
   const [filter, setFilter] = useState<MovementType | "todas">("todas");
   const [open, setOpen] = useState(false);
+  const [nfeOpen, setNfeOpen] = useState(false);
   const ses = useStockSession();
   const rows = s.movements.filter(mv => (filter === "todas" || mv.type === filter) && (ses.scope.includes(mv.clinicId) || (mv.toClinicId !== undefined && ses.scope.includes(mv.toClinicId))));
   const scoped = s.movements.filter(mv => ses.scope.includes(mv.clinicId) || (mv.toClinicId !== undefined && ses.scope.includes(mv.toClinicId)));
@@ -38,7 +40,24 @@ function MovPage() {
   const value = scoped.reduce((a, m) => a + m.qty * getMaterial(m.materialId).cost, 0);
   const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - 13 + i); const iso = d.toISOString().slice(0, 10); const of = (t: MovementType) => scoped.filter(m => m.date === iso && m.type === t).reduce((a, m) => a + m.qty, 0); return { name: iso.slice(8, 10) + "/" + iso.slice(5, 7), Entradas: of("entrada"), Saídas: of("saida"), Transferências: of("transferencia") }; });
   return (
-    <AppShell title="Movimentações" subtitle="Entradas, saídas e transferências" primaryAction={ses.can("estoque.movimentar") && <Button size="sm" onClick={() => setOpen(true)}><Plus className="h-4 w-4 mr-1" /> Nova Movimentação</Button> || null}>
+    <AppShell
+      title="Movimentações"
+      subtitle="Entradas, saídas e transferências"
+      primaryAction={
+        ses.can("estoque.movimentar") ? (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setNfeOpen(true)}>
+              <FileCode2 className="h-4 w-4 mr-1.5" />
+              Importar XML NF-e
+            </Button>
+            <Button size="sm" onClick={() => setOpen(true)}>
+              <Plus className="h-4 w-4 mr-1" />
+              Nova Movimentação
+            </Button>
+          </div>
+        ) : null
+      }
+    >
       <div className="p-4 md:p-8 space-y-5">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StockStat label="Entradas (un)" value={sum("entrada")} icon={ArrowDownToLine} tone="success" />
@@ -78,6 +97,7 @@ function MovPage() {
         </Card>
       </div>
       {open && <NewMovementWizard open onClose={() => setOpen(false)} />}
+      {nfeOpen && <NfeImportSheet open onClose={() => setNfeOpen(false)} />}
     </AppShell>
   );
 }

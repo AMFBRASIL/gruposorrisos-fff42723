@@ -6,7 +6,38 @@ export class StockService {
   constructor(private readonly repository: StockRepository) {}
 
   snapshot(user: AuthUser) {
-    this.assert(user, "estoque.visualizar");
+    const isPortal = user.profileName?.toLowerCase() === "fornecedor" || (user.pages ?? []).includes("/portal-cliente");
+    if (!isPortal) this.assert(user, "estoque.visualizar");
+    return this.repository.snapshot();
+  }
+
+  async createManufacturer(user: AuthUser, input: { name: string; tradeName?: string; cnpj?: string; email?: string; phone?: string }, ip: string | null) {
+    this.assert(user, "estoque.movimentar");
+    await this.guard(() => this.repository.createManufacturer(user.id, input, ip));
+    return this.repository.snapshot();
+  }
+
+  async createCategory(user: AuthUser, input: { name: string; requiresCa: boolean }, ip: string | null) {
+    this.assert(user, "estoque.movimentar");
+    await this.guard(() => this.repository.createCategory(user.id, input, ip));
+    return this.repository.snapshot();
+  }
+
+  async updateCategory(user: AuthUser, id: string, input: { name: string; requiresCa: boolean }, ip: string | null) {
+    this.assert(user, "estoque.movimentar");
+    await this.guard(() => this.repository.updateCategory(user.id, id, input, ip));
+    return this.repository.snapshot();
+  }
+
+  async deleteCategory(user: AuthUser, id: string, ip: string | null) {
+    this.assert(user, "estoque.movimentar");
+    await this.guard(() => this.repository.deleteCategory(user.id, id, ip));
+    return this.repository.snapshot();
+  }
+
+  async deleteMaterial(user: AuthUser, id: string, ip: string | null) {
+    this.assert(user, "estoque.movimentar");
+    await this.guard(() => this.repository.deleteMaterial(user.id, id, ip));
     return this.repository.snapshot();
   }
 
@@ -93,8 +124,17 @@ export class StockService {
     return this.repository.snapshot();
   }
 
+  private static readonly pagePermissions: Record<string, string[]> = {
+    "estoque.visualizar": ["/estoque", "/estoque-avancado", "/materiais", "/categorias-materiais", "/movimentacoes", "/transferencias", "/lotes-validades", "/inventarios"],
+    "estoque.movimentar": ["/materiais", "/categorias-materiais", "/movimentacoes", "/transferencias", "/lotes-validades"],
+    "estoque.ajustar": ["/estoque-avancado", "/inventarios"],
+    "inventario.realizar": ["/inventarios"],
+  };
+
   private assert(user: AuthUser, permission: string, branchId?: string) {
-    if (!user.permissions.includes(permission)) throw new AppError(403, "FORBIDDEN", "Sem permissão para esta operação.");
+    const byRole = user.permissions.includes(permission);
+    const byPage = (StockService.pagePermissions[permission] ?? []).some((p) => user.pages.includes(p));
+    if (!byRole && !byPage) throw new AppError(403, "FORBIDDEN", "Sem permissão para esta operação.");
     if (!branchId || user.memberships.some((membership) => membership.scope === "all")) return;
     if (!user.memberships.some((membership) => membership.branchId === branchId)) {
       throw new AppError(403, "FORBIDDEN", "Sem permissão nesta filial.");

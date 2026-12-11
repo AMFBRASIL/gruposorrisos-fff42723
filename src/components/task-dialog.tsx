@@ -1,4 +1,5 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { type Task, type ChecklistItem, getUser, getProject, priorityMeta, COLUMNS, daysUntil } from "@/lib/mock-data";
 import { tasksStore, useTasks, useActiveTimer, timerStore, useUserProfiles } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
@@ -164,41 +165,51 @@ export function TaskDialog({ task: taskProp, onClose }: { task: Task | null; onC
   const allDone = task.checklist.length > 0 && done === task.checklist.length;
 
   return (
-    <Dialog open={!!task} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-6xl w-[96vw] p-0 gap-0 overflow-hidden max-h-[94vh] border-border/60 shadow-2xl">
-        {/* Cover */}
-        <div className="relative h-32 shrink-0 overflow-hidden">
-          <div
-            className="absolute inset-0"
-            style={{ background: `linear-gradient(135deg, ${project?.color} 0%, color-mix(in oklab, ${project?.color} 40%, transparent) 60%, transparent 100%)` }}
-          />
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,rgba(255,255,255,0.18),transparent_50%),radial-gradient(circle_at_80%_70%,rgba(255,255,255,0.08),transparent_50%)]" />
-          <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
-
+    <Sheet open={!!task} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="right" className="w-full sm:max-w-[1120px] p-0 gap-0 flex flex-col overflow-hidden border-l border-border/60 shadow-2xl [&>button]:hidden">
+        {/* Dark Hero Cover */}
+        <div
+          className="relative h-36 shrink-0 overflow-hidden bg-slate-950 text-white"
+          style={{
+            backgroundImage: `radial-gradient(circle at 82% 18%, color-mix(in oklab, ${project?.color || "#38bdf8"} 45%, transparent), transparent 60%), radial-gradient(circle at 14% 90%, rgba(20,184,166,0.28), transparent 55%)`,
+          }}
+        >
           {/* Top bar */}
           <div className="relative z-10 flex items-center justify-between px-6 pt-4">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-background/80 backdrop-blur px-2.5 py-1 border border-border/50">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 backdrop-blur px-2.5 py-1 border border-white/15 text-white">
                 <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: project?.color }} />
                 <span className="font-medium">{project?.name}</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-background/80 backdrop-blur px-2.5 py-1 border border-border/50 text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 backdrop-blur px-2.5 py-1 border border-white/15 text-slate-200">
                 <Building2 className="h-3 w-3" /> {task.department}
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-background/80 backdrop-blur px-2.5 py-1 border border-border/50 font-mono text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 backdrop-blur px-2.5 py-1 border border-white/15 font-mono text-[11px] text-sky-200">
                 <Hash className="h-3 w-3" />{task.id.toUpperCase()}
               </span>
+              {task.checklist.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-1 border border-emerald-400/30 text-[11px] font-medium text-emerald-200">
+                  Progresso · {pct}%
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1">
-              <Button size="icon" variant="ghost" className="h-8 w-8 bg-background/60 backdrop-blur hover:bg-background" onClick={() => setStarred(s => !s)}>
+              <Button size="icon" variant="ghost" className="h-8 w-8 bg-white/10 text-white hover:bg-white/20" onClick={() => setStarred(s => !s)}>
                 <Star className={`h-3.5 w-3.5 ${starred ? "fill-warning text-warning" : ""}`} />
               </Button>
-              <Button size="icon" variant="ghost" className="h-8 w-8 bg-background/60 backdrop-blur hover:bg-background"><Eye className="h-3.5 w-3.5" /></Button>
-              <Button size="icon" variant="ghost" className="h-8 w-8 bg-background/60 backdrop-blur hover:bg-background"><Share2 className="h-3.5 w-3.5" /></Button>
-              <Button size="icon" variant="ghost" className="h-8 w-8 bg-background/60 backdrop-blur hover:bg-background"><MoreHorizontal className="h-3.5 w-3.5" /></Button>
-              <Button size="icon" variant="ghost" className="h-8 w-8 bg-background/60 backdrop-blur hover:bg-background" onClick={onClose}><X className="h-3.5 w-3.5" /></Button>
+              <Button size="icon" variant="ghost" className="h-8 w-8 bg-white/10 text-white hover:bg-white/20"><Eye className="h-3.5 w-3.5" /></Button>
+              <Button size="icon" variant="ghost" className="h-8 w-8 bg-white/10 text-white hover:bg-white/20"><Share2 className="h-3.5 w-3.5" /></Button>
+              <Button size="icon" variant="ghost" className="h-8 w-8 bg-white/10 text-white hover:bg-white/20"><MoreHorizontal className="h-3.5 w-3.5" /></Button>
+              <Button size="icon" variant="ghost" className="h-8 w-8 bg-white/10 text-white hover:bg-white/20" onClick={onClose}><X className="h-3.5 w-3.5" /></Button>
             </div>
           </div>
+          {task.checklist.length > 0 && (
+            <div className="relative z-10 px-6 pt-3">
+              <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                <div className="h-full rounded-full bg-gradient-to-r from-sky-400 to-teal-300 transition-all duration-300" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Title block (overlapping cover) */}
@@ -715,8 +726,8 @@ export function TaskDialog({ task: taskProp, onClose }: { task: Task | null; onC
             </div>
           </DialogContent>
         </Dialog>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }
 

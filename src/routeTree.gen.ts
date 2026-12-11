@@ -16,6 +16,7 @@ import { Route as AutomacoesRouteImport } from './routes/automacoes'
 import { Route as CadastroFornecedoresRouteImport } from './routes/cadastro-fornecedores'
 import { Route as CadastrosRouteImport } from './routes/cadastros'
 import { Route as CalendarioRouteImport } from './routes/calendario'
+import { Route as CategoriasMateriaisRouteImport } from './routes/categorias-materiais'
 import { Route as CentralPendenciasRouteImport } from './routes/central-pendencias'
 import { Route as CentroDistribuicaoRouteImport } from './routes/centro-distribuicao'
 import { Route as ClientesRouteImport } from './routes/clientes'
@@ -37,6 +38,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as LotesValidadesRouteImport } from './routes/lotes-validades'
 import { Route as ManualSistemaRouteImport } from './routes/manual-sistema'
 import { Route as MateriaisRouteImport } from './routes/materiais'
+import { Route as MeuestoqueRouteImport } from './routes/meuestoque'
 import { Route as MinhasTarefasRouteImport } from './routes/minhas-tarefas'
 import { Route as MovimentacoesRouteImport } from './routes/movimentacoes'
 import { Route as OrcamentosComprasRouteImport } from './routes/orcamentos-compras'
@@ -86,6 +88,11 @@ const CadastrosRoute = CadastrosRouteImport.update({
 const CalendarioRoute = CalendarioRouteImport.update({
   id: '/calendario',
   path: '/calendario',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CategoriasMateriaisRoute = CategoriasMateriaisRouteImport.update({
+  id: '/categorias-materiais',
+  path: '/categorias-materiais',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CentralPendenciasRoute = CentralPendenciasRouteImport.update({
@@ -193,6 +200,11 @@ const MateriaisRoute = MateriaisRouteImport.update({
   path: '/materiais',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MeuestoqueRoute = MeuestoqueRouteImport.update({
+  id: '/meuestoque',
+  path: '/meuestoque',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MinhasTarefasRoute = MinhasTarefasRouteImport.update({
   id: '/minhas-tarefas',
   path: '/minhas-tarefas',
@@ -277,6 +289,7 @@ export interface FileRoutesByFullPath {
   '/cadastro-fornecedores': typeof CadastroFornecedoresRoute
   '/cadastros': typeof CadastrosRoute
   '/calendario': typeof CalendarioRoute
+  '/categorias-materiais': typeof CategoriasMateriaisRoute
   '/central-pendencias': typeof CentralPendenciasRoute
   '/centro-distribuicao': typeof CentroDistribuicaoRoute
   '/clientes': typeof ClientesRoute
@@ -298,6 +311,7 @@ export interface FileRoutesByFullPath {
   '/lotes-validades': typeof LotesValidadesRoute
   '/manual-sistema': typeof ManualSistemaRoute
   '/materiais': typeof MateriaisRoute
+  '/meuestoque': typeof MeuestoqueRoute
   '/minhas-tarefas': typeof MinhasTarefasRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/orcamentos-compras': typeof OrcamentosComprasRoute
@@ -322,6 +336,7 @@ export interface FileRoutesByTo {
   '/cadastro-fornecedores': typeof CadastroFornecedoresRoute
   '/cadastros': typeof CadastrosRoute
   '/calendario': typeof CalendarioRoute
+  '/categorias-materiais': typeof CategoriasMateriaisRoute
   '/central-pendencias': typeof CentralPendenciasRoute
   '/centro-distribuicao': typeof CentroDistribuicaoRoute
   '/clientes': typeof ClientesRoute
@@ -343,6 +358,7 @@ export interface FileRoutesByTo {
   '/lotes-validades': typeof LotesValidadesRoute
   '/manual-sistema': typeof ManualSistemaRoute
   '/materiais': typeof MateriaisRoute
+  '/meuestoque': typeof MeuestoqueRoute
   '/minhas-tarefas': typeof MinhasTarefasRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/orcamentos-compras': typeof OrcamentosComprasRoute
@@ -368,6 +384,7 @@ export interface FileRoutesById {
   '/cadastro-fornecedores': typeof CadastroFornecedoresRoute
   '/cadastros': typeof CadastrosRoute
   '/calendario': typeof CalendarioRoute
+  '/categorias-materiais': typeof CategoriasMateriaisRoute
   '/central-pendencias': typeof CentralPendenciasRoute
   '/centro-distribuicao': typeof CentroDistribuicaoRoute
   '/clientes': typeof ClientesRoute
@@ -389,6 +406,7 @@ export interface FileRoutesById {
   '/lotes-validades': typeof LotesValidadesRoute
   '/manual-sistema': typeof ManualSistemaRoute
   '/materiais': typeof MateriaisRoute
+  '/meuestoque': typeof MeuestoqueRoute
   '/minhas-tarefas': typeof MinhasTarefasRoute
   '/movimentacoes': typeof MovimentacoesRoute
   '/orcamentos-compras': typeof OrcamentosComprasRoute
@@ -415,6 +433,7 @@ export interface FileRouteTypes {
     | '/cadastro-fornecedores'
     | '/cadastros'
     | '/calendario'
+    | '/categorias-materiais'
     | '/central-pendencias'
     | '/centro-distribuicao'
     | '/clientes'
@@ -436,6 +455,7 @@ export interface FileRouteTypes {
     | '/lotes-validades'
     | '/manual-sistema'
     | '/materiais'
+    | '/meuestoque'
     | '/minhas-tarefas'
     | '/movimentacoes'
     | '/orcamentos-compras'
@@ -460,6 +480,7 @@ export interface FileRouteTypes {
     | '/cadastro-fornecedores'
     | '/cadastros'
     | '/calendario'
+    | '/categorias-materiais'
     | '/central-pendencias'
     | '/centro-distribuicao'
     | '/clientes'
@@ -481,6 +502,7 @@ export interface FileRouteTypes {
     | '/lotes-validades'
     | '/manual-sistema'
     | '/materiais'
+    | '/meuestoque'
     | '/minhas-tarefas'
     | '/movimentacoes'
     | '/orcamentos-compras'
@@ -505,6 +527,7 @@ export interface FileRouteTypes {
     | '/cadastro-fornecedores'
     | '/cadastros'
     | '/calendario'
+    | '/categorias-materiais'
     | '/central-pendencias'
     | '/centro-distribuicao'
     | '/clientes'
@@ -526,6 +549,7 @@ export interface FileRouteTypes {
     | '/lotes-validades'
     | '/manual-sistema'
     | '/materiais'
+    | '/meuestoque'
     | '/minhas-tarefas'
     | '/movimentacoes'
     | '/orcamentos-compras'
@@ -551,6 +575,7 @@ export interface RootRouteChildren {
   CadastroFornecedoresRoute: typeof CadastroFornecedoresRoute
   CadastrosRoute: typeof CadastrosRoute
   CalendarioRoute: typeof CalendarioRoute
+  CategoriasMateriaisRoute: typeof CategoriasMateriaisRoute
   CentralPendenciasRoute: typeof CentralPendenciasRoute
   CentroDistribuicaoRoute: typeof CentroDistribuicaoRoute
   ClientesRoute: typeof ClientesRoute
@@ -572,6 +597,7 @@ export interface RootRouteChildren {
   LotesValidadesRoute: typeof LotesValidadesRoute
   ManualSistemaRoute: typeof ManualSistemaRoute
   MateriaisRoute: typeof MateriaisRoute
+  MeuestoqueRoute: typeof MeuestoqueRoute
   MinhasTarefasRoute: typeof MinhasTarefasRoute
   MovimentacoesRoute: typeof MovimentacoesRoute
   OrcamentosComprasRoute: typeof OrcamentosComprasRoute
@@ -638,6 +664,13 @@ declare module '@tanstack/react-router' {
       path: '/calendario'
       fullPath: '/calendario'
       preLoaderRoute: typeof CalendarioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/categorias-materiais': {
+      id: '/categorias-materiais'
+      path: '/categorias-materiais'
+      fullPath: '/categorias-materiais'
+      preLoaderRoute: typeof CategoriasMateriaisRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/central-pendencias': {
@@ -787,6 +820,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MateriaisRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/meuestoque': {
+      id: '/meuestoque'
+      path: '/meuestoque'
+      fullPath: '/meuestoque'
+      preLoaderRoute: typeof MeuestoqueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/minhas-tarefas': {
       id: '/minhas-tarefas'
       path: '/minhas-tarefas'
@@ -903,6 +943,7 @@ const rootRouteChildren: RootRouteChildren = {
   CadastroFornecedoresRoute: CadastroFornecedoresRoute,
   CadastrosRoute: CadastrosRoute,
   CalendarioRoute: CalendarioRoute,
+  CategoriasMateriaisRoute: CategoriasMateriaisRoute,
   CentralPendenciasRoute: CentralPendenciasRoute,
   CentroDistribuicaoRoute: CentroDistribuicaoRoute,
   ClientesRoute: ClientesRoute,
@@ -924,6 +965,7 @@ const rootRouteChildren: RootRouteChildren = {
   LotesValidadesRoute: LotesValidadesRoute,
   ManualSistemaRoute: ManualSistemaRoute,
   MateriaisRoute: MateriaisRoute,
+  MeuestoqueRoute: MeuestoqueRoute,
   MinhasTarefasRoute: MinhasTarefasRoute,
   MovimentacoesRoute: MovimentacoesRoute,
   OrcamentosComprasRoute: OrcamentosComprasRoute,

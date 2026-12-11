@@ -14,7 +14,7 @@ const supplierBody = z.object({
   id: z.string().optional(), name: z.string().trim().min(1).max(200), cnpj: z.string().max(20).default(""), contact: z.string().max(150).default(""),
   email: z.string().max(190).default(""), phone: z.string().max(30).optional(), address: z.string().max(250).optional(), city: z.string().max(100).optional(),
   state: z.string().max(2).optional(), notes: z.string().max(2000).optional(), leadDays: z.number().min(0), rating: z.number().min(0).max(5),
-  categories: z.array(z.string()).default([]), portalEnabled: z.boolean().optional(), portalContact: z.string().max(150).optional(), portalEmail: z.string().max(190).optional(),
+  categories: z.array(z.string()).default([]), portalEnabled: z.boolean().optional(), portalContact: z.string().max(150).optional(), portalEmail: z.string().max(190).optional(), portalPassword: z.string().min(6).max(120).optional(),
 });
 const orderBody = z.object({
   id: z.string().optional(), branchId: z.string().min(1), priority: z.enum(["baixa", "normal", "alta", "urgente"]),

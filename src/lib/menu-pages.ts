@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FolderKanban, Columns3, CheckSquare, Calendar, Clock, FileStack,
-  Warehouse, TrendingUp, Package, ArrowLeftRight, Truck, CalendarClock, ClipboardCheck,
+  Warehouse, TrendingUp, Package, Tags, ArrowLeftRight, Truck, CalendarClock, ClipboardCheck,
   DollarSign, ShoppingCart, Boxes, ShoppingBag, Building2, Zap, Brain, Target,
   FileText, ShieldCheck, Globe, Network, Users, BarChart3, UserCog,
   Settings, BookOpen,
@@ -24,7 +24,9 @@ export const menuGroups = [
     items: [
       { to: "/estoque", label: "Visão Geral", description: "Posição de estoque", icon: Warehouse },
       { to: "/estoque-avancado", label: "Inteligência de Estoque", description: "Alertas e reposição", icon: TrendingUp },
+      { to: "/meuestoque", label: "Meu Estoque", description: "Estoque detalhado por filial", icon: Warehouse },
       { to: "/materiais", label: "Materiais e Produtos", description: "Catálogo de materiais", icon: Package },
+      { to: "/categorias-materiais", label: "Categorias de Materiais", description: "Cadastro de categorias do estoque", icon: Tags },
       { to: "/movimentacoes", label: "Movimentações", description: "Entradas e saídas", icon: ArrowLeftRight },
       { to: "/transferencias", label: "Transferências", description: "Movimento entre filiais", icon: Truck },
       { to: "/lotes-validades", label: "Lotes e Validades", description: "Controle de validade", icon: CalendarClock },

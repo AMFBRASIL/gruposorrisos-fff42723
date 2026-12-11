@@ -7,9 +7,8 @@ import { useStock, materials, categories, clinics, balanceOf, brl, useStockSessi
 import { Search, Plus, Package, AlertTriangle, PackageX, Wallet, RefreshCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StockStat, ChartCard, chartColors, tooltipStyle, axisProps } from "@/components/stock-ui";
-import { NewMaterialWizard } from "@/components/stock-wizards";
 import { MaterialResupplyWizard } from "@/components/material-resupply";
-import { MaterialDetail } from "@/components/material-detail";
+import { MaterialDetailSheet, MaterialFormSheet } from "@/components/material-sheet";
 import type { Material } from "@/lib/stock";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell } from "recharts";
 import { useMemo, useState } from "react";
@@ -102,9 +101,9 @@ function MateriaisPage() {
         </Card>
       </div>
       {resupply && <MaterialResupplyWizard branchId={clinic === "all" ? undefined : clinic} onClose={() => setResupply(false)} />}
-      {open && <NewMaterialWizard open onClose={() => setOpen(false)} />}
-      {selected && !editing && <MaterialDetail materialId={selected} onClose={() => setSelected(null)} onEdit={(material) => setEditing(material)} />}
-      {editing && <NewMaterialWizard open material={editing} onClose={() => setEditing(null)} />}
+      {open && <MaterialFormSheet open onClose={() => setOpen(false)} />}
+      {selected && !editing && <MaterialDetailSheet materialId={selected} onClose={() => setSelected(null)} onEdit={(material) => setEditing(material)} />}
+      {editing && <MaterialFormSheet open material={editing} onClose={() => setEditing(null)} />}
     </AppShell>
   );
 }

@@ -3,6 +3,7 @@ import { transaction } from "../../database/pool.js";
 import type { StockRepository } from "../stock/stock.repository.js";
 import type { StageRole } from "../mail/mail.rules.js";
 import { validEmail } from "../mail/mail.rules.js";
+import { hashPassword } from "../auth/password.js";
 import { digits, quoteTotal, rankQuotes, stepApplies } from "./procurement.rules.js";
 
 export class ProcurementError extends Error {
@@ -72,10 +73,9 @@ export class ProcurementRepository {
   async snapshot() {
     const [branches, users, memberships, roles, suppliers, categories, portals, orders, orderItems, purchases, purchaseItems, quotes, receipts, receiptItems, requests, requestItems, responses, responseItems, budgets, commitments, templates, metas, events, links] = await Promise.all([
       this.pool.query<RowDataPacket[]>(`SELECT b.id, b.name, b.type, b.active, COALESCE(cc.code, b.code) AS cost_center FROM branches b LEFT JOIN cost_centers cc ON cc.id = b.cost_center_id WHERE b.deleted_at IS NULL ORDER BY b.name`),
-      this.pool.query<RowDataPacket[]>("SELECT id, name, email, COALESCE(initials, '') AS initials FROM users WHERE deleted_at IS NULL AND user_type = 'interno' ORDER BY name"),
+      this.pool.query<RowDataPacket[]>("SELECT id, name, email, COALESCE(initials, '') AS initials, access_profile_id FROM users WHERE deleted_at IS NULL AND user_type = 'interno' ORDER BY name"),
       this.pool.query<RowDataPacket[]>("SELECT user_id, branch_id, role_id FROM user_branch_memberships"),
-      this.pool.query<RowDataPacket[]>(`SELECT r.id, r.name, COALESCE(r.description, '') AS description, r.scope, p.code AS permission
-        FROM erp_roles r LEFT JOIN erp_role_permissions rp ON rp.role_id = r.id LEFT JOIN permissions p ON p.id = rp.permission_id ORDER BY r.name`),
+      this.pool.query<RowDataPacket[]>("SELECT id, name, COALESCE(description, '') AS description FROM access_profiles ORDER BY name"),
       this.pool.query<RowDataPacket[]>("SELECT id, name, cnpj, contact_name, email, phone, address, city, state, lead_days, rating, notes, portal_enabled FROM suppliers WHERE deleted_at IS NULL ORDER BY name"),
       this.pool.query<RowDataPacket[]>(`SELECT sc.supplier_id, c.name FROM supplier_categories sc JOIN material_categories c ON c.id = sc.category_id`),
       this.pool.query<RowDataPacket[]>("SELECT supplier_id, contact_name, email FROM supplier_portal_profiles"),
@@ -102,9 +102,7 @@ export class ProcurementRepository {
     const roleMap = new Map<string, { id: string; name: string; description: string; scope: "all" | "assigned"; permissions: string[] }>();
     for (const row of roles[0]) {
       const id = text(row.id);
-      const role = roleMap.get(id) ?? { id, name: text(row.name), description: text(row.description), scope: text(row.scope) === "all" ? "all" as const : "assigned" as const, permissions: [] };
-      if (row.permission) role.permissions.push(text(row.permission));
-      roleMap.set(id, role);
+      roleMap.set(id, { id, name: text(row.name), description: text(row.description), scope: "all", permissions: [] });
     }
     const membershipMap = new Map<string, { branchId: string; roleId: string }[]>();
     for (const row of memberships[0]) {
@@ -234,13 +232,18 @@ export class ProcurementRepository {
       links: linkMap,
       directory: {
         branches: branches[0].map((row) => ({ id: text(row.id), name: text(row.name), type: text(row.type), active: Boolean(row.active), costCenter: text(row.cost_center), city: "", legalName: "", code: "", cnpj: "", address: "", state: "", phone: "", email: "", manager: "", region: "", openedAt: "", warehouses: [] })),
-        users: users[0].map((row) => ({ id: text(row.id), name: text(row.name), email: text(row.email), initials: text(row.initials) || text(row.name).slice(0, 2).toUpperCase(), color: "#0f766e", memberships: membershipMap.get(text(row.id)) ?? [] })),
+        users: users[0].map((row) => {
+          const base = membershipMap.get(text(row.id)) ?? [];
+          const profileId = row.access_profile_id != null ? text(row.access_profile_id) : "";
+          const memberships = profileId ? [...base, { branchId: "", roleId: profileId }] : base;
+          return { id: text(row.id), name: text(row.name), email: text(row.email), initials: text(row.initials) || text(row.name).slice(0, 2).toUpperCase(), color: "#0f766e", memberships };
+        }),
         roles: [...roleMap.values()],
       },
     };
   }
 
-  async saveSupplier(userId: string, input: { id?: string; name: string; cnpj: string; contact: string; email: string; phone?: string; address?: string; city?: string; state?: string; notes?: string; leadDays: number; rating: number; categories: string[]; portalEnabled?: boolean; portalContact?: string; portalEmail?: string }, ip: string | null) {
+  async saveSupplier(userId: string, input: { id?: string; name: string; cnpj: string; contact: string; email: string; phone?: string; address?: string; city?: string; state?: string; notes?: string; leadDays: number; rating: number; categories: string[]; portalEnabled?: boolean; portalContact?: string; portalEmail?: string; portalPassword?: string }, ip: string | null) {
     const document = digits(input.cnpj);
     if (!input.name.trim()) throw new ProcurementError("VALIDATION", "Informe o nome.");
     if (document && document.length !== 14) throw new ProcurementError("VALIDATION", "CNPJ deve ter 14 dígitos.");
@@ -266,7 +269,32 @@ export class ProcurementRepository {
         const [found] = await conn.query<RowDataPacket[]>("SELECT id FROM material_categories WHERE LOWER(name) = LOWER(?) LIMIT 1", [name]);
         if (found[0]) await conn.query("INSERT IGNORE INTO supplier_categories (supplier_id, category_id) VALUES (?, ?)", [id, found[0].id]);
       }
-      await conn.query("INSERT INTO supplier_portal_profiles (supplier_id, contact_name, email) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE contact_name = VALUES(contact_name), email = VALUES(email)", [id, input.portalContact?.trim() || null, input.portalEmail?.trim() || null]);
+      const portalEmail = (input.portalEmail?.trim() || input.email.trim()).toLowerCase();
+      const portalName = input.portalContact?.trim() || input.contact.trim() || input.name.trim();
+      await conn.query("INSERT INTO supplier_portal_profiles (supplier_id, contact_name, email) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE contact_name = VALUES(contact_name), email = VALUES(email)", [id, portalName || null, portalEmail || null]);
+      if (portalEmail) {
+        const [existingUsers] = await conn.query<RowDataPacket[]>("SELECT id, user_type FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL LIMIT 1", [portalEmail]);
+        const [supplierProfiles] = await conn.query<RowDataPacket[]>("SELECT id FROM access_profiles WHERE LOWER(name) = 'fornecedor' OR code = 'colaborador' ORDER BY LOWER(name) = 'fornecedor' DESC LIMIT 1");
+        const supplierProfileId = supplierProfiles[0]?.id ?? null;
+        if (input.portalEnabled) {
+          const passwordHash = input.portalPassword ? await hashPassword(input.portalPassword) : null;
+          if (existingUsers[0]) {
+            if (passwordHash) {
+              await conn.query("UPDATE users SET name = ?, password_hash = ?, active = 1 WHERE id = ?", [portalName, passwordHash, existingUsers[0].id]);
+            } else {
+              await conn.query("UPDATE users SET name = ?, active = 1 WHERE id = ?", [portalName, existingUsers[0].id]);
+            }
+          } else if (passwordHash) {
+            const initials = portalName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "FO";
+            await conn.query(
+              "INSERT INTO users (name, email, initials, password_hash, user_type, access_profile_id, active) VALUES (?, ?, ?, ?, 'fornecedor', ?, 1)",
+              [portalName, portalEmail, initials, passwordHash, supplierProfileId],
+            );
+          }
+        } else if (existingUsers[0] && existingUsers[0].user_type === "fornecedor") {
+          await conn.query("UPDATE users SET active = 0 WHERE id = ?", [existingUsers[0].id]);
+        }
+      }
       await this.event(conn, "purchase_order", 0, "fornecedor", null, null, input.id ? "Fornecedor atualizado" : "Fornecedor cadastrado", userId);
       return keyOf("s", id);
     });
@@ -741,10 +769,8 @@ export class ProcurementRepository {
     } else if (responsible) {
       const [users] = await conn.query<RowDataPacket[]>(
         `SELECT DISTINCT u.email FROM users u
-         JOIN user_branch_memberships m ON m.user_id = u.id
-         JOIN erp_roles r ON r.id = m.role_id
-         WHERE u.deleted_at IS NULL AND r.id = ? AND (r.scope = 'all' OR m.branch_id = ?)`,
-        [responsible.assigneeId, text(row?.branch_id)],
+         WHERE u.deleted_at IS NULL AND u.access_profile_id = ?`,
+        [responsible.assigneeId],
       );
       for (const user of users) add(user.email, "assignee");
     }
@@ -778,10 +804,13 @@ export class ProcurementRepository {
     return { workflow: updated, name: workflow.steps[next]?.name ?? "Concluído" };
   }
 
-  private async matches(conn: Runner, userId: string, step: Step, branchId: string) {
+  private async matches(conn: Runner, userId: string, step: Step, _branchId: string) {
     if (step.assigneeType === "user") return step.assigneeId === userId;
-    const [rows] = await conn.query<RowDataPacket[]>("SELECT r.id, r.scope, m.branch_id FROM user_branch_memberships m JOIN erp_roles r ON r.id = m.role_id WHERE m.user_id = ?", [userId]);
-    return rows.some((row) => text(row.id) === step.assigneeId && (text(row.scope) === "all" || text(row.branch_id) === branchId));
+    const [rows] = await conn.query<RowDataPacket[]>(
+      "SELECT access_profile_id FROM users WHERE id = ? AND deleted_at IS NULL",
+      [userId],
+    );
+    return rows.some((row) => text(row.access_profile_id) === step.assigneeId);
   }
 
   private async event(conn: Runner, type: string, id: number, action: string, from: string | null, to: string | null, note: string | null, userId: string) {

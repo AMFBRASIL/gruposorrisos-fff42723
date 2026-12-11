@@ -42,7 +42,7 @@ export class StockRepository {
   async snapshot() {
     const [clinics, categories, materials, balances, lots, movements, transfers, transferItems, inventories, recipes, recipeItems, procedures, adjustments, adjustmentItems, digests, settings, incoming] = await Promise.all([
       this.pool.query<RowDataPacket[]>("SELECT id, name, COALESCE(city, '') AS city, type FROM branches WHERE deleted_at IS NULL AND active = 1 ORDER BY FIELD(type, 'cd', 'clinica', 'administracao'), name"),
-      this.pool.query<RowDataPacket[]>("SELECT name FROM material_categories WHERE parent_id IS NULL ORDER BY name"),
+      this.pool.query<RowDataPacket[]>("SELECT id, name, requires_ca FROM material_categories WHERE parent_id IS NULL ORDER BY name"),
       this.pool.query<RowDataPacket[]>(`SELECT m.id, m.code, COALESCE(m.sku, '') AS sku, m.name, c.name AS category, COALESCE(m.brand, '') AS brand,
         u.code AS unit, m.standard_cost AS cost, m.average_cost, m.min_qty AS min_qty, m.max_qty AS max_qty, m.lot_control, m.expiry_control,
         m.barcode, m.approval_certificate, m.description, m.anvisa_registration, m.ca_expires_at, m.abc_class, m.created_at, m.updated_at,
@@ -118,6 +118,16 @@ export class StockRepository {
     return {
       clinics: clinics[0].map((row) => ({ id: text(row.id), name: text(row.name), city: text(row.city), kind: text(row.type) === "cd" ? "cd" : text(row.type) === "administracao" ? "administracao" : "clinica" })),
       categories: categories[0].map((row) => text(row.name)),
+      categoryItems: categories[0].map((row) => ({ id: text(row.id), name: text(row.name), requiresCa: Boolean(row.requires_ca) })),
+      manufacturerItems: (await this.pool.query<RowDataPacket[]>("SELECT id, name, trade_name, cnpj, email, phone, active FROM manufacturers ORDER BY name"))[0].map((row) => ({
+        id: text(row.id),
+        name: text(row.name),
+        tradeName: row.trade_name ? text(row.trade_name) : "",
+        cnpj: row.cnpj ? text(row.cnpj) : "",
+        email: row.email ? text(row.email) : "",
+        phone: row.phone ? text(row.phone) : "",
+        active: Boolean(row.active ?? 1),
+      })),
       materials: materials[0].map((row) => ({
         id: text(row.id), code: text(row.code), sku: text(row.sku), name: text(row.name), category: text(row.category), brand: text(row.brand),
         unit: text(row.unit), cost: num(row.cost), averageCost: num(row.average_cost), min: num(row.min_qty), max: num(row.max_qty),
@@ -168,6 +178,94 @@ export class StockRepository {
         incoming: incoming[0].map((row) => ({ clinicId: text(row.branch_id), materialId: text(row.material_id), qty: num(row.qty) })),
       },
     };
+  }
+
+  async createManufacturer(userId: string, input: { name: string; tradeName?: string; cnpj?: string; email?: string; phone?: string }, ip: string | null) {
+    const name = input.name.trim();
+    if (!name) throw new StockError("VALIDATION", "Informe a razão social do fabricante.");
+    const [existing] = await this.pool.query<RowDataPacket[]>("SELECT id FROM manufacturers WHERE LOWER(name) = LOWER(?) LIMIT 1", [name]);
+    if (existing[0]) {
+      await this.pool.query(
+        "UPDATE manufacturers SET trade_name = COALESCE(?, trade_name), cnpj = COALESCE(?, cnpj), email = COALESCE(?, email), phone = COALESCE(?, phone), active = 1 WHERE id = ?",
+        [input.tradeName?.trim() || null, input.cnpj?.trim() || null, input.email?.trim() || null, input.phone?.trim() || null, existing[0].id],
+      );
+      return;
+    }
+    const [res] = await this.pool.query<ResultSetHeader>(
+      "INSERT INTO manufacturers (name, trade_name, cnpj, email, phone, active) VALUES (?, ?, ?, ?, ?, 1)",
+      [name, input.tradeName?.trim() || null, input.cnpj?.trim() || null, input.email?.trim() || null, input.phone?.trim() || null],
+    );
+    await this.audit(this.pool, userId, "manufacturers", String(res.insertId), "INSERT", `Fabricante criado: ${name}`, ip);
+  }
+
+  async createCategory(userId: string, input: { name: string; requiresCa: boolean }, ip: string | null) {
+    const name = input.name.trim();
+    if (!name) throw new StockError("VALIDATION", "Informe o nome da categoria.");
+    await transaction(this.pool, async (conn) => {
+      const [dup] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM material_categories WHERE LOWER(name) = LOWER(?) AND parent_id IS NULL LIMIT 1",
+        [name],
+      );
+      if (dup.length) throw new StockError("CONFLICT", "Já existe uma categoria com esse nome.");
+      const [inserted] = await conn.query<ResultSetHeader>(
+        "INSERT INTO material_categories (parent_id, name, requires_ca) VALUES (NULL, ?, ?)",
+        [name, input.requiresCa ? 1 : 0],
+      );
+      await this.audit(conn, userId, "material_categories", String(inserted.insertId), "INSERT", `Categoria criada: ${name}`, ip);
+    });
+  }
+
+  async updateCategory(userId: string, id: string, input: { name: string; requiresCa: boolean }, ip: string | null) {
+    const name = input.name.trim();
+    if (!name) throw new StockError("VALIDATION", "Informe o nome da categoria.");
+    await transaction(this.pool, async (conn) => {
+      const [existing] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM material_categories WHERE id = ? AND parent_id IS NULL LIMIT 1",
+        [id],
+      );
+      if (!existing.length) throw new StockError("NOT_FOUND", "Categoria não encontrada.");
+      const [dup] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM material_categories WHERE LOWER(name) = LOWER(?) AND parent_id IS NULL AND id <> ? LIMIT 1",
+        [name, id],
+      );
+      if (dup.length) throw new StockError("CONFLICT", "Já existe outra categoria com esse nome.");
+      await conn.query(
+        "UPDATE material_categories SET name = ?, requires_ca = ? WHERE id = ?",
+        [name, input.requiresCa ? 1 : 0, id],
+      );
+      await this.audit(conn, userId, "material_categories", id, "UPDATE", `Categoria atualizada: ${name}`, ip);
+    });
+  }
+
+  async deleteCategory(userId: string, id: string, ip: string | null) {
+    await transaction(this.pool, async (conn) => {
+      const [existing] = await conn.query<RowDataPacket[]>(
+        "SELECT id, name FROM material_categories WHERE id = ? AND parent_id IS NULL LIMIT 1",
+        [id],
+      );
+      if (!existing.length) throw new StockError("NOT_FOUND", "Categoria não encontrada.");
+      const [used] = await conn.query<RowDataPacket[]>(
+        "SELECT COUNT(*) AS total FROM materials WHERE category_id = ? AND deleted_at IS NULL",
+        [id],
+      );
+      if (num(used[0]?.total) > 0) {
+        throw new StockError("CONFLICT", "Não é possível excluir uma categoria que possui materiais vinculados.");
+      }
+      await conn.query("DELETE FROM material_categories WHERE id = ?", [id]);
+      await this.audit(conn, userId, "material_categories", id, "UPDATE", `Categoria excluída: ${text(existing[0].name)}`, ip);
+    });
+  }
+
+  async deleteMaterial(userId: string, id: string, ip: string | null) {
+    await transaction(this.pool, async (conn) => {
+      const [rows] = await conn.query<RowDataPacket[]>(
+        "SELECT id, name, code FROM materials WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+        [id],
+      );
+      if (!rows.length) throw new StockError("NOT_FOUND", "Material não encontrado.");
+      await conn.query("UPDATE materials SET deleted_at = NOW(), active = 0 WHERE id = ?", [id]);
+      await this.audit(conn, userId, "materials", id, "UPDATE", `Material excluído: ${text(rows[0].code)} - ${text(rows[0].name)}`, ip);
+    });
   }
 
   async createMaterial(userId: string, input: MaterialInput, ip: string | null) {

@@ -9,6 +9,8 @@ import { demand, replenishment } from "@/lib/stock-intelligence";
 import { brl, transferFlow, transferLabels, type Balance, type InventoryRecord, type Lot, type Material, type Movement, type MovementType, type Transfer } from "@/lib/stock";
 
 export type StockClinic = { id: string; name: string; city: string; kind: "cd" | "clinica" | "administracao" };
+export type StockCategory = { id: string; name: string; requiresCa: boolean };
+export type StockManufacturer = { id: string; name: string; tradeName?: string; cnpj?: string; email?: string; phone?: string; active: boolean };
 export type Recipe = { id: string; name: string; items: { materialId: string; qty: number }[] };
 export type LiveAdjustment = {
   id: string;
@@ -34,6 +36,7 @@ type Advanced = {
 type Snapshot = {
   clinics: StockClinic[];
   categories: string[];
+  categoryItems?: StockCategory[];
   materials: Material[];
   balances: Balance[];
   lots: Lot[];
@@ -42,7 +45,7 @@ type Snapshot = {
   inventories: InventoryRecord[];
   advanced: Advanced;
 };
-type State = Omit<Snapshot, "clinics" | "categories" | "materials">;
+type State = Omit<Snapshot, "clinics" | "categories" | "categoryItems" | "materials">;
 
 const emptyAdvanced: Advanced = { limit: 500, alertDays: 60, recipes: [], procedures: [], adjustments: [], digests: [], incoming: [] };
 let state: State = { balances: [], lots: [], movements: [], transfers: [], inventories: [], advanced: emptyAdvanced };
@@ -51,6 +54,8 @@ const emit = () => listeners.forEach((listener) => listener());
 
 export const materials: Material[] = [];
 export const categories: string[] = [];
+export const categoryItems: StockCategory[] = [];
+export const manufacturerItems: StockManufacturer[] = [];
 export const clinics: StockClinic[] = [];
 export { brl, transferFlow, transferLabels };
 export type { Material, MovementType };
@@ -81,6 +86,9 @@ export const daysUntil = (iso: string) => {
 function apply(snapshot: Snapshot) {
   materials.splice(0, materials.length, ...snapshot.materials);
   categories.splice(0, categories.length, ...snapshot.categories);
+  const items = snapshot.categoryItems ?? snapshot.categories.map((name, idx) => ({ id: String(idx + 1), name, requiresCa: name === "EPIs" }));
+  categoryItems.splice(0, categoryItems.length, ...items);
+  manufacturerItems.splice(0, manufacturerItems.length, ...((snapshot as Snapshot & { manufacturerItems?: StockManufacturer[] }).manufacturerItems ?? []));
   clinics.splice(0, clinics.length, ...snapshot.clinics);
   state = { balances: snapshot.balances, lots: snapshot.lots, movements: snapshot.movements, transfers: snapshot.transfers, inventories: snapshot.inventories, advanced: snapshot.advanced };
   emit();
@@ -115,6 +123,13 @@ export function resetStock() {
   apply({ clinics: [], categories: [], materials: [], balances: [], lots: [], movements: [], transfers: [], inventories: [], advanced: emptyAdvanced });
 }
 
+const pagePermissions: Record<string, string[]> = {
+  "estoque.visualizar": ["/estoque", "/estoque-avancado", "/materiais", "/categorias-materiais", "/movimentacoes", "/transferencias", "/lotes-validades", "/inventarios"],
+  "estoque.movimentar": ["/materiais", "/categorias-materiais", "/movimentacoes", "/transferencias", "/lotes-validades"],
+  "estoque.ajustar": ["/estoque-avancado", "/inventarios"],
+  "inventario.realizar": ["/inventarios"],
+};
+
 export function useStockSession() {
   const auth = useAuth();
   const erp = useSession();
@@ -128,7 +143,13 @@ export function useStockSession() {
   return {
     user: { id: auth.user?.id ?? "", name: auth.user?.name ?? "Usuário" },
     visible, filter, scope: scope.length ? scope : visible,
-    can: (permission: string, branchId?: string) => Boolean(auth.user?.permissions.includes(permission) && (!branchId || allBranches || auth.user.memberships.some((membership) => membership.branchId === branchId))),
+    can: (permission: string, branchId?: string) => {
+      if (!auth.user) return false;
+      const byRole = auth.user.permissions.includes(permission);
+      const byPage = (pagePermissions[permission] ?? []).some((p) => auth.user?.pages?.includes(p));
+      if (!byRole && !byPage) return false;
+      return !branchId || allBranches || auth.user.memberships.some((membership) => membership.branchId === branchId);
+    },
   };
 }
 
@@ -154,11 +175,25 @@ export function stockAlerts(scope: string[]) {
   ];
 }
 
+export const addManufacturer = (input: { name: string; tradeName?: string; cnpj?: string; email?: string; phone?: string }) =>
+  mutate("/api/stock/manufacturers", input, "POST");
+export const addCategory = (input: { name: string; requiresCa: boolean }) =>
+  commit("/api/stock/categories", input, "POST");
+
+export const updateCategory = (id: string, input: { name: string; requiresCa: boolean }) =>
+  commit(`/api/stock/categories/${id}`, input, "PATCH");
+
+export const deleteCategory = (id: string) =>
+  commit(`/api/stock/categories/${id}`, undefined, "DELETE");
+
 export const addMaterial = (input: Omit<Material, "id"> & { description?: string; manufacturer?: string; approvalCertificate?: string; barcode?: string }, initial: { clinicId: string; qty: number }[] = []) =>
   commit("/api/stock/materials", { ...input, initial });
 
 export const updateMaterial = (id: string, input: Omit<Material, "id">) =>
   commit(`/api/stock/materials/${id}`, input, "PATCH");
+
+export const deleteMaterial = (id: string) =>
+  commit(`/api/stock/materials/${id}`, undefined, "DELETE");
 
 export const registerMovements = (lines: { type: MovementType; materialId: string; clinicId: string; toClinicId?: string; qty: number; reason: string }[]) =>
   commit("/api/stock/movements", { lines: lines.map((line) => ({ ...line, reason: line.reason.split(" · ")[0], document: line.reason.includes(" · ") ? line.reason.split(" · ").slice(1).join(" · ") : undefined })) });

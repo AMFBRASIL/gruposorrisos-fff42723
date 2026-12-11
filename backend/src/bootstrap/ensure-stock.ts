@@ -49,6 +49,20 @@ export async function ensureStock(pool: Pool, log: (message: string) => void) {
   `);
   await pool.query("INSERT IGNORE INTO stock_settings (id, approval_limit, expiry_alert_days) VALUES (1, 500, 60)");
 
+  await pool.query(
+    "INSERT IGNORE INTO system_pages (path, name, module, sort_order) VALUES ('/categorias-materiais', 'Categorias de Materiais', 'Estoque', 22)",
+  );
+  await pool.query(
+    "INSERT IGNORE INTO system_pages (path, name, module, sort_order) VALUES ('/meuestoque', 'Meu Estoque', 'Estoque', 21)",
+  );
+  await pool.query(
+    `INSERT IGNORE INTO access_profile_pages (access_profile_id, page_id)
+     SELECT app.access_profile_id, p2.id
+     FROM access_profile_pages app
+     JOIN system_pages p1 ON p1.id = app.page_id AND p1.path = '/estoque'
+     JOIN system_pages p2 ON p2.path = '/meuestoque'`,
+  );
+
   for (const [name, requiresCa] of CATEGORIES) {
     const [found] = await pool.query<RowDataPacket[]>("SELECT id FROM material_categories WHERE name = ? AND parent_id IS NULL LIMIT 1", [name]);
     if (!found.length) {
@@ -66,7 +80,7 @@ export async function ensureStock(pool: Pool, log: (message: string) => void) {
     );
   }
 
-  const [cd] = await pool.query<RowDataPacket[]>("SELECT id FROM branches WHERE type = 'cd' AND deleted_at IS NULL LIMIT 1");
+  const [cd] = await pool.query<RowDataPacket[]>("SELECT id FROM branches WHERE type = 'cd' OR code = 'CD' LIMIT 1");
   if (!cd.length) {
     const [created] = await pool.query<ResultSetHeader>(
       `INSERT INTO branches (code, name, type, city, state, active) VALUES ('CD', 'Centro de Distribuição', 'cd', 'São Paulo', 'SP', 1)`,

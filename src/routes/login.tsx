@@ -36,8 +36,11 @@ function LoginPage() {
     setLoading(true);
     setError("");
     try {
-      await login({ email, password, remember });
-      await navigate({ to: "/" });
+      const user = await login({ email, password, remember });
+      const isSupplier =
+        user.profileName?.toLowerCase() === "fornecedor" ||
+        (user.allowedPages.length > 0 && user.allowedPages.every((p) => p === "/portal-cliente" || p === "/portal-fornecedor"));
+      await navigate({ to: isSupplier ? "/portal-cliente" : "/" });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Não foi possível entrar.");
     } finally {

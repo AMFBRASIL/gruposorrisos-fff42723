@@ -11,6 +11,11 @@ declare module "fastify" {
   }
 }
 
+const categoryBody = z.object({
+  name: z.string().trim().min(1, "Informe o nome da categoria.").max(100),
+  requiresCa: z.boolean(),
+});
+
 const materialBody = z.object({
   name: z.string().trim().min(1).max(200),
   code: z.string().trim().min(1).max(30),
@@ -75,8 +80,22 @@ export function registerStockRoutes(stock: StockService, auth: AuthService) {
     });
 
     app.get("/", async (request) => stock.snapshot(request.stockUser));
+    app.post("/manufacturers", async (request) => {
+      const schema = z.object({
+        name: z.string().trim().min(2, "Informe a razão social.").max(150),
+        tradeName: z.string().trim().max(150).optional(),
+        cnpj: z.string().trim().max(20).optional(),
+        email: z.string().trim().max(190).optional(),
+        phone: z.string().trim().max(30).optional(),
+      });
+      return stock.createManufacturer(request.stockUser, parse(schema, request.body), request.ip ?? null);
+    });
+    app.post("/categories", async (request) => stock.createCategory(request.stockUser, parse(categoryBody, request.body), request.ip ?? null));
+    app.patch("/categories/:id", async (request) => stock.updateCategory(request.stockUser, (request.params as { id: string }).id, parse(categoryBody, request.body), request.ip ?? null));
+    app.delete("/categories/:id", async (request) => stock.deleteCategory(request.stockUser, (request.params as { id: string }).id, request.ip ?? null));
     app.post("/materials", async (request) => stock.createMaterial(request.stockUser, parse(materialBody, request.body), request.ip ?? null));
     app.patch("/materials/:id", async (request) => stock.updateMaterial(request.stockUser, (request.params as { id: string }).id, parse(materialBody.omit({ initial: true }), request.body), request.ip ?? null));
+    app.delete("/materials/:id", async (request) => stock.deleteMaterial(request.stockUser, (request.params as { id: string }).id, request.ip ?? null));
     app.post("/movements", async (request) => stock.registerMovements(request.stockUser, parse(movementBody, request.body).lines, request.ip ?? null));
     app.post("/transfers", async (request) => stock.createTransfer(request.stockUser, parse(transferBody, request.body), request.ip ?? null));
     app.post("/transfers/:id/advance", async (request) => stock.advanceTransfer(request.stockUser, (request.params as { id: string }).id, request.ip ?? null));

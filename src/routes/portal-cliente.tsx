@@ -1,5 +1,6 @@
 import { SupplierPortal } from '@/components/supplier-portal';
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { logout, useAuth } from "@/lib/auth";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,13 +9,48 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { useClients, useDocuments, useInvoices, useProjects, useTasks, documentsStore, invoicesStore } from "@/lib/store";
 import { getUser, invoiceTotal, formatBRL, documentTypeMeta, documentStatusMeta, invoiceStatusMeta } from "@/lib/mock-data";
-import { FileText, FileSignature, DollarSign, CheckCircle2, Clock, Download, ExternalLink, Building2, MessageCircle, AlertCircle, Calendar, TrendingUp } from "lucide-react";
+import { FileText, FileSignature, DollarSign, CheckCircle2, Clock, Download, ExternalLink, Building2, MessageCircle, AlertCircle, Calendar, TrendingUp, LogOut } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 export const Route = createFileRoute("/portal-cliente")({ head: () => ({ meta: [{ title: 'Portal do Cliente | Grupo Sorrisos' }, { name: 'description', content: 'Pedidos de Compras, respostas com CSV e preços, documentos e faturas do Grupo Sorrisos.' }, { property: 'og:title', content: 'Portal do Cliente | Grupo Sorrisos' }, { property: 'og:description', content: 'Responda pedidos de Compras com preços importados do CSV e acompanhe suas propostas.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }] }), component: PortalPage });
 
 function PortalPage() {
-  return <div className="min-h-screen bg-background text-foreground"><header className="border-b border-border bg-background"><div className="max-w-7xl mx-auto px-5 md:px-10 py-5 flex items-center gap-3"><span className="h-10 w-10 rounded-md bg-primary text-primary-foreground flex items-center justify-center font-bold">GS</span><div><div className="font-semibold">Grupo | Sorrisos</div><div className="text-xs text-muted-foreground">Portal do Cliente · Fornecedores e parceiros</div></div></div></header><Tabs defaultValue="pedidos"><div className="max-w-7xl mx-auto px-5 md:px-10 pt-5"><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="pedidos"><Building2 className="h-4 w-4 mr-2" />Pedidos de Compras</TabsTrigger><TabsTrigger value="conta"><FileText className="h-4 w-4 mr-2" />Projetos, documentos e faturas</TabsTrigger></TabsList></div><TabsContent value="pedidos" className="mt-0"><SupplierPortal embedded destination="/portal-cliente" /></TabsContent><TabsContent value="conta" className="mt-0"><ClientWorkspace /></TabsContent></Tabs></div>;
+  const auth = useAuth();
+  const navigate = useNavigate();
+
+  async function handleLogout() {
+    await logout();
+    void navigate({ to: "/login" });
+  }
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-background">
+        <div className="max-w-7xl mx-auto px-5 md:px-10 py-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="h-10 w-10 rounded-md bg-primary text-primary-foreground flex items-center justify-center font-bold">GS</span>
+            <div>
+              <div className="font-semibold">Grupo | Sorrisos</div>
+              <div className="text-xs text-muted-foreground">Portal do Fornecedor · Revisão e resposta de pedidos de compras</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            {auth.user && (
+              <div className="hidden sm:block text-right">
+                <div className="text-sm font-medium leading-tight">{auth.user.name}</div>
+                <div className="text-xs text-muted-foreground">{auth.user.email}</div>
+              </div>
+            )}
+            <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
+              <LogOut className="h-4 w-4 mr-1.5" />
+              Sair
+            </Button>
+          </div>
+        </div>
+      </header>
+      <SupplierPortal embedded skipLogin live destination="/portal-cliente" />
+    </div>
+  );
 }
 
 function ClientWorkspace() {

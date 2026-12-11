@@ -4,11 +4,12 @@ import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { StockStat, ChartCard, tooltipStyle, axisProps } from "@/components/stock-ui";
-import { NewInventoryWizard } from "@/components/stock-wizards";
+import { NewInventoryWizard, getInventoryDrafts, type InventoryDraft } from "@/components/stock-wizards";
 import { useStock, getClinic, brl, daysUntil, clinics, useStockSession } from "@/lib/stock-live";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
-import { Plus, ClipboardCheck, Target, TrendingDown, TrendingUp, CalendarClock } from "lucide-react";
+import { Plus, ClipboardCheck, Target, TrendingDown, TrendingUp, CalendarClock, Building2 } from "lucide-react";
 
 export const Route = createFileRoute("/inventarios")({
   head: () => ({ meta: [
@@ -24,6 +25,9 @@ export const Route = createFileRoute("/inventarios")({
 function InvPage() {
   const st = useStock(); const ses = useStockSession();
   const [open, setOpen] = useState(false);
+  const [activeDraft, setActiveDraft] = useState<InventoryDraft | null>(null);
+  const [overdueOpen, setOverdueOpen] = useState(false);
+  const drafts = getInventoryDrafts().filter((d) => ses.scope.includes(d.branchId));
   const list = st.inventories.filter(i => ses.scope.includes(i.branchId)).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
   const counted = list.reduce((a, i) => a + i.counted, 0);
   const divs = list.reduce((a, i) => a + i.divergences, 0);
@@ -31,7 +35,25 @@ function InvPage() {
   const chart = list.slice().reverse().map(i => ({ name: i.number, Sobras: Math.round(i.valueIn), Faltas: Math.round(i.valueOut) }));
   const overdue = clinics.filter(c => ses.visible.includes(c.id) && !list.some(i => i.branchId === c.id && daysUntil(i.date) > -30));
   return (
-    <AppShell title="Inventários" subtitle="Contagem completa ou cíclica com conciliação automática" primaryAction={ses.can("inventario.realizar") ? <Button size="sm" onClick={() => setOpen(true)}><Plus className="h-4 w-4 mr-1" />Novo Inventário</Button> : null}>
+    <AppShell
+      title="Inventários"
+      subtitle="Contagem completa ou cíclica com conciliação automática"
+      primaryAction={
+        <div className="flex items-center gap-2">
+          {overdue.length > 0 && (
+            <Button size="sm" variant="outline" onClick={() => setOverdueOpen(true)}>
+              <CalendarClock className="h-4 w-4 mr-1.5 text-warning" />
+              Sem inventário ({overdue.length})
+            </Button>
+          )}
+          {ses.can("inventario.realizar") && (
+            <Button size="sm" onClick={() => { setActiveDraft(null); setOpen(true); }}>
+              <Plus className="h-4 w-4 mr-1" />Novo Inventário
+            </Button>
+          )}
+        </div>
+      }
+    >
       <div className="p-4 md:p-8 space-y-5">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StockStat label="Inventários realizados" value={list.length} icon={ClipboardCheck} hint={`${counted} itens contados`} />
@@ -39,7 +61,6 @@ function InvPage() {
           <StockStat label="Sobras ajustadas" value={brl(list.reduce((a, i) => a + i.valueIn, 0))} icon={TrendingUp} tone="info" />
           <StockStat label="Faltas ajustadas" value={brl(list.reduce((a, i) => a + i.valueOut, 0))} icon={TrendingDown} tone="destructive" />
         </div>
-        {overdue.length > 0 && <Card className="p-4 border-warning/30 bg-warning/5 flex flex-wrap items-center gap-2 text-sm"><CalendarClock className="h-4 w-4 text-warning" /><span className="font-semibold">Sem inventário nos últimos 30 dias:</span>{overdue.map(c => <Badge key={c.id} variant="outline">{c.name}</Badge>)}</Card>}
         <ChartCard title="Impacto financeiro por inventário" desc="Valor de sobras e faltas ajustadas">
           <ResponsiveContainer><BarChart data={chart}><CartesianGrid vertical={false} stroke="var(--border)" /><XAxis dataKey="name" {...axisProps} /><YAxis {...axisProps} width={50} /><Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--muted)" }} formatter={(v: number) => brl(v)} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar dataKey="Sobras" fill="var(--success)" radius={[6, 6, 0, 0]} /><Bar dataKey="Faltas" fill="var(--destructive)" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer>
         </ChartCard>
@@ -47,7 +68,33 @@ function InvPage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs text-muted-foreground uppercase tracking-wide"><tr>{["Número", "Filial", "Escopo", "Itens", "Divergências", "Sobras", "Faltas", "Responsável", "Data"].map(h => <th key={h} className="text-left font-medium px-4 py-3">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-border">
-              {list.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">Nenhum inventário ainda.</td></tr>}
+              {drafts.map((d) => {
+                const count = Object.values(d.counts).filter((v) => v !== "").length;
+                return (
+                  <tr
+                    key={d.id}
+                    className="bg-warning/5 hover:bg-warning/10 cursor-pointer transition-colors"
+                    onClick={() => { setActiveDraft(d); setOpen(true); }}
+                  >
+                    <td className="px-4 py-3">
+                      <Badge variant="outline" className="border-warning/50 bg-warning/15 text-warning font-semibold">
+                        Rascunho
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 font-medium">{getClinic(d.branchId).name}</td>
+                    <td className="px-4 py-3"><Badge variant="outline">{d.scope}{d.blind ? " · cega" : ""}</Badge></td>
+                    <td className="px-4 py-3 font-medium">{count}</td>
+                    <td className="px-4 py-3 text-muted-foreground">—</td>
+                    <td className="px-4 py-3 text-muted-foreground">—</td>
+                    <td className="px-4 py-3 text-muted-foreground">—</td>
+                    <td className="px-4 py-3 text-muted-foreground">{ses.user.name}</td>
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {new Date(d.savedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                    </td>
+                  </tr>
+                );
+              })}
+              {list.length === 0 && drafts.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">Nenhum inventário ainda.</td></tr>}
               {list.map(i => <tr key={i.id} className="hover:bg-muted/30">
                 <td className="px-4 py-3 font-mono text-xs font-semibold">{i.number}</td><td className="px-4 py-3 font-medium">{getClinic(i.branchId).name}</td>
                 <td className="px-4 py-3"><Badge variant="outline">{i.scope}{i.blind ? " · cega" : ""}</Badge></td><td className="px-4 py-3">{i.counted}</td>
@@ -58,7 +105,46 @@ function InvPage() {
           </table>
         </Card>
       </div>
-      {open && <NewInventoryWizard open onClose={() => setOpen(false)} />}
+      {open && <NewInventoryWizard key={activeDraft?.id ?? "new"} open initialDraft={activeDraft} onClose={() => { setOpen(false); setActiveDraft(null); }} />}
+      <Sheet open={overdueOpen} onOpenChange={setOverdueOpen}>
+        <SheetContent side="right" className="w-full sm:max-w-lg flex flex-col p-0">
+          <SheetHeader className="p-6 border-b border-border">
+            <SheetTitle className="flex items-center gap-2">
+              <CalendarClock className="h-5 w-5 text-warning" />
+              Filiais sem inventário ({overdue.length})
+            </SheetTitle>
+            <SheetDescription>
+              Unidades que não realizaram inventário nos últimos 30 dias.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex-1 overflow-y-auto p-6 space-y-2.5">
+            {overdue.map((c) => {
+              const last = st.inventories.find((i) => i.branchId === c.id);
+              return (
+                <div key={c.id} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card p-3.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-9 w-9 shrink-0 rounded-md bg-muted flex items-center justify-center text-muted-foreground">
+                      <Building2 className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium truncate">{c.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {last ? `Último inventário em ${last.date.split("-").reverse().join("/")}` : "Nenhum inventário realizado"}
+                      </div>
+                    </div>
+                  </div>
+                  <Badge variant="outline" className="shrink-0 text-warning border-warning/40 bg-warning/10">
+                    Pendente
+                  </Badge>
+                </div>
+              );
+            })}
+          </div>
+          <div className="p-4 border-t border-border flex justify-end">
+            <Button variant="outline" onClick={() => setOverdueOpen(false)}>Fechar</Button>
+          </div>
+        </SheetContent>
+      </Sheet>
     </AppShell>
   );
 }

@@ -3,7 +3,7 @@ export const realMask = {
   decimalSeparator: ',',
   allowedDecimalSeparators: [','],
   decimalScale: 2,
-  fixedDecimalScale: true,
+  fixedDecimalScale: false,
   prefix: 'R$ ',
   allowNegative: false,
 } as const;

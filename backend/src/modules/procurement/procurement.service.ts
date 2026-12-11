@@ -7,8 +7,12 @@ import { ProcurementError, ProcurementRepository, type StageNotice } from "./pro
 export class ProcurementService {
   constructor(private readonly repository: ProcurementRepository, private readonly mail?: MailService) {}
 
+  private isPortalUser(user: AuthUser) {
+    return user.profileName?.toLowerCase() === "fornecedor" || (user.pages ?? []).includes("/portal-cliente");
+  }
+
   snapshot(user: AuthUser) {
-    this.assertAny(user, ["pedidos.visualizar", "compras.gerenciar"]);
+    if (!this.isPortalUser(user)) this.assertAny(user, ["pedidos.visualizar", "compras.gerenciar"]);
     return this.repository.snapshot();
   }
 
@@ -48,12 +52,17 @@ export class ProcurementService {
   }
 
   respondRequest(user: AuthUser, id: string, items: Parameters<ProcurementRepository["respondRequest"]>[2], file?: string) {
-    this.assert(user, "compras.gerenciar");
+    if (!this.isPortalUser(user)) this.assert(user, "compras.gerenciar");
     return this.done(() => this.repository.respondRequest(user.id, id, items, file));
   }
 
   requestAction(user: AuthUser, id: string, action: "send" | "correction" | "approve" | "advance", note: string) {
-    this.assert(user, "compras.gerenciar");
+    if (action === "send" || action === "correction") {
+      this.assert(user, "compras.gerenciar");
+    } else {
+      const canPage = (user.pages ?? []).includes("/pedidos") || (user.pages ?? []).includes("/fornecedores");
+      if (!canPage) this.assertAny(user, ["compras.gerenciar", "pedidos.aprovar", "pedidos.visualizar"]);
+    }
     return this.done(async () => {
       const result = await this.repository.requestAction(user.id, id, action, note);
       if (isStageNotice(result)) await this.dispatchStage(result);
@@ -61,7 +70,7 @@ export class ProcurementService {
   }
 
   comment(user: AuthUser, kind: "order" | "request", id: string, note: string) {
-    this.assert(user, "pedidos.visualizar");
+    if (!this.isPortalUser(user)) this.assert(user, "pedidos.visualizar");
     return this.done(() => this.repository.comment(user.id, kind, id, note));
   }
 

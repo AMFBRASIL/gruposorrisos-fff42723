@@ -22,7 +22,7 @@ import {
 import type { Order, OrderStatus } from "@/lib/orders";
 import type { SupplierRequest } from "@/lib/supplier-orders";
 import { getMaterial, brl, useStock } from "@/lib/stock-live";
-import { stageCursor } from "@/lib/order-workflow";
+import { stageCursor, stepColor } from "@/lib/order-workflow";
 import {
   Plus, Search, ClipboardList, Hourglass, PackageOpen, Truck, CheckCircle2,
   AlertOctagon, Gauge, Wallet, Siren, ArrowRight, Building2, Warehouse,
@@ -307,6 +307,13 @@ function PedidosPage() {
 
               const r = row.request;
               const supplier = sup.find((s) => s.id === r.supplierId)?.name ?? "Fornecedor";
+              const place = stageCursor(r.workflow);
+              const stageLabel = place
+                ? place.finished
+                  ? "Finalizado"
+                  : place.current?.name ?? (supplierStatus[r.status as keyof typeof supplierStatus] ?? r.status)
+                : (supplierStatus[r.status as keyof typeof supplierStatus] ?? r.status);
+              const stageHex = place && !place.finished && place.current ? stepColor(place.current, place.currentIndex) : undefined;
               return (
                 <Card
                   key={`sup-${r.id}`}
@@ -332,9 +339,13 @@ function PedidosPage() {
                         <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Prazo</div>
                         <div className="text-sm font-medium">{fmt(r.desiredDate)}</div>
                       </div>
-                      <div className="min-w-[10rem]">
-                        <Badge variant="outline" className={`w-full justify-center py-1.5 ${supplierTone[r.status] ?? ""}`}>
-                          {supplierStatus[r.status as keyof typeof supplierStatus] ?? r.status}
+                      <div className="min-w-[11rem]">
+                        <Badge
+                          variant="outline"
+                          className={`w-full justify-center py-1.5 ${stageHex ? "font-semibold" : (supplierTone[r.status] ?? "")}`}
+                          style={stageHex ? { borderColor: stageHex, color: stageHex, backgroundColor: `${stageHex}16` } : undefined}
+                        >
+                          {stageLabel}
                         </Badge>
                       </div>
                       <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setSupplierOpen(r.id); }}>Abrir</Button>

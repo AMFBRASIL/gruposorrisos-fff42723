@@ -1,5 +1,5 @@
 import { useState, type MutableRefObject, type ReactNode } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, Check, Lock, Search } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, Check, Loader2, Lock, Search } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
@@ -43,7 +43,7 @@ function stageTone(step: ApprovalStep | undefined, index: number) {
   return step ? stepColor(step, index) : '#0f9f6e';
 }
 
-function StageAdvanceDialog({ open, note, onNote, onClose, onConfirm, current, next, currentColor, nextColor, when }: { open: boolean; note: string; onNote: (value: string) => void; onClose: () => void; onConfirm: () => void; current?: ApprovalStep; next?: ApprovalStep; currentColor: string; nextColor: string; when: Date }) {
+function StageAdvanceDialog({ open, note, onNote, onClose, onConfirm, current, next, currentColor, nextColor, when, busy }: { open: boolean; note: string; onNote: (value: string) => void; onClose: () => void; onConfirm: () => void; current?: ApprovalStep; next?: ApprovalStep; currentColor: string; nextColor: string; when: Date; busy?: boolean }) {
   const session = useProcurementSession();
   const target = next?.name ?? 'Concluído';
   const date = when.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
@@ -77,24 +77,38 @@ function StageAdvanceDialog({ open, note, onNote, onClose, onConfirm, current, n
           <p className="text-xs text-muted-foreground">{note.trim().length ? `${note.trim().length}/2000` : 'Obrigatória.'} A nota entra no histórico da etapa, com data, horário e autor.</p>
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel type="button" onClick={onClose}>Cancelar</AlertDialogCancel>
-          <Button type="button" disabled={!note.trim()} onClick={onConfirm}>Confirmar etapa</Button>
+          <AlertDialogCancel type="button" disabled={busy} onClick={onClose}>Cancelar</AlertDialogCancel>
+          <Button type="button" disabled={busy || !note.trim()} onClick={onConfirm}>
+            {busy ? <><Loader2 className="h-4 w-4 mr-1.5 animate-spin" />Processando...</> : 'Confirmar etapa'}
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );
 }
 
-export function OrderStageBoard({ workflow, onAdvance, canAdvance, askRef }: { workflow?: Workflow; onAdvance: (note: string) => void; canAdvance: boolean; askRef?: MutableRefObject<(() => void) | null> }) {
+export function OrderStageBoard({ workflow, onAdvance, canAdvance, askRef, busy = false }: { workflow?: Workflow; onAdvance: (note: string) => void | Promise<void>; canAdvance: boolean; askRef?: MutableRefObject<(() => void) | null>; busy?: boolean }) {
   const cursor = stageCursor(workflow);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   const [when, setWhen] = useState(() => new Date());
-  const request = () => { if (canAdvance && cursor && (cursor.next || cursor.onLast)) { setWhen(new Date()); setOpen(true); } };
+  const [submitting, setSubmitting] = useState(false);
+  const isBusy = busy || submitting;
+  const request = () => { if (!isBusy && canAdvance && cursor && (cursor.next || cursor.onLast)) { setWhen(new Date()); setOpen(true); } };
   if (askRef) askRef.current = request;
   if (!workflow || !cursor) return <p className="text-sm text-muted-foreground">Este pedido ainda não tem etapas configuradas.</p>;
-  const close = () => { setOpen(false); setNote(''); };
-  const confirm = () => { if (!note.trim()) return; onAdvance(note.trim()); close(); };
+  const close = () => { if (isBusy) return; setOpen(false); setNote(''); };
+  const confirm = async () => {
+    if (!note.trim() || isBusy) return;
+    setSubmitting(true);
+    try {
+      await Promise.resolve(onAdvance(note.trim()));
+      setOpen(false);
+      setNote('');
+    } finally {
+      setSubmitting(false);
+    }
+  };
   const stamp = (stepId: string) => {
     const move = [...(workflow.moves ?? [])].reverse().find((item) => item.stepId === stepId);
     const decision = [...workflow.decisions].reverse().find((item) => item.stepId === stepId);
@@ -110,8 +124,18 @@ export function OrderStageBoard({ workflow, onAdvance, canAdvance, askRef }: { w
           <h3 className="text-sm font-semibold">Fluxo de status</h3>
           <p className="truncate text-xs text-muted-foreground">{cursor.finished ? 'Todas as etapas foram concluídas.' : `Este pedido está em ${cursor.current?.name}. Clique na próxima etapa para confirmar a mudança.`}</p>
         </div>
-        {canAdvance && (cursor.next || cursor.onLast) && <Button size="sm" onClick={request}>{cursor.next ? `Atualizar para ${cursor.next.name}` : 'Concluir fluxo'}</Button>}
+        {canAdvance && (cursor.next || cursor.onLast) && (
+          <Button size="sm" disabled={isBusy} onClick={request}>
+            {isBusy ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />Processando...</> : cursor.next ? `Atualizar para ${cursor.next.name}` : 'Concluir fluxo'}
+          </Button>
+        )}
       </div>
+      {isBusy && (
+        <div className="mb-2 flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary">
+          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+          Processando atualização de etapa... Aguarde um instante.
+        </div>
+      )}
       <ol className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${workflow.steps.length}, minmax(0, 1fr))` }}>
         {workflow.steps.map((step, index) => {
           const color = stepColor(step, index);
@@ -142,7 +166,7 @@ export function OrderStageBoard({ workflow, onAdvance, canAdvance, askRef }: { w
           );
         })}
       </ol>
-      <StageAdvanceDialog open={open} note={note} onNote={setNote} onClose={close} onConfirm={confirm} current={cursor.current} next={cursor.next} currentColor={stageTone(cursor.current, cursor.currentIndex)} nextColor={stageTone(cursor.next, cursor.currentIndex + 1)} when={when} />
+      <StageAdvanceDialog open={open} note={note} onNote={setNote} onClose={close} onConfirm={() => void confirm()} current={cursor.current} next={cursor.next} currentColor={stageTone(cursor.current, cursor.currentIndex)} nextColor={stageTone(cursor.next, cursor.currentIndex + 1)} when={when} busy={isBusy} />
     </section>
   );
 }

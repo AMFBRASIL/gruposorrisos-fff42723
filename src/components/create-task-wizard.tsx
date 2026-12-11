@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import {
   CalendarDays, FileText, Users as UsersIcon, Layers, Flag, CheckCircle2,
@@ -12,6 +12,10 @@ import {
 import { COLUMNS, priorityMeta, type Priority, type ChecklistItem } from "@/lib/mock-data";
 import { tasksStore, useProjects, useUserProfiles } from "@/lib/store";
 import wizardBg from "@/assets/wizard-bg.jpg";
+
+const TASK_HERO_SVG = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 260'><defs><radialGradient id='a' cx='82%' cy='18%' r='60%'><stop offset='0%' stop-color='#38bdf8' stop-opacity='0.34'/><stop offset='100%' stop-color='#0f172a' stop-opacity='0'/></radialGradient><radialGradient id='b' cx='14%' cy='90%' r='55%'><stop offset='0%' stop-color='#14b8a6' stop-opacity='0.28'/><stop offset='100%' stop-color='#0f172a' stop-opacity='0'/></radialGradient><pattern id='g' width='36' height='36' patternUnits='userSpaceOnUse'><path d='M 36 0 L 0 0 0 36' fill='none' stroke='rgba(255,255,255,0.06)' stroke-width='1'/></pattern></defs><rect width='900' height='260' fill='#020617'/><rect width='900' height='260' fill='url(#g)'/><rect width='900' height='260' fill='url(#a)'/><rect width='900' height='260' fill='url(#b)'/><circle cx='780' cy='50' r='96' fill='none' stroke='rgba(255,255,255,0.07)' stroke-width='1'/><circle cx='780' cy='50' r='148' fill='none' stroke='rgba(255,255,255,0.04)' stroke-width='1'/></svg>`,
+)}")`;
 
 const STEPS = [
   { id: 0, title: "Identidade", desc: "Dê um nome claro à tarefa", icon: FileText },
@@ -97,73 +101,129 @@ export function CreateTaskWizard({ open, onClose, dueDate, defaultStatus }: Crea
   const assignee = users.find(u => u.id === assigneeId);
   const column = COLUMNS.find(c => c.id === status);
 
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
-      <DialogContent className="max-w-5xl p-0 overflow-hidden gap-0 border-0 [&>button]:hidden">
-        <div className="grid grid-cols-1 md:grid-cols-[340px_1fr] min-h-[600px]">
-          <aside
-            className="relative hidden md:flex flex-col justify-between p-7 text-white overflow-hidden"
-            style={{ backgroundImage: `url(${wizardBg})`, backgroundSize: "cover", backgroundPosition: "center" }}
-          >
-            <div className="absolute inset-0 bg-gradient-to-br from-black/55 via-black/40 to-black/70" />
-            <div className="relative">
-              <div className="inline-flex items-center gap-2 rounded-full bg-white/15 backdrop-blur px-3 py-1 text-[11px] font-medium border border-white/20">
-                <Sparkles className="h-3 w-3" /> Nova tarefa
-              </div>
-              <h2 className="mt-5 text-2xl font-semibold leading-tight">
-                Crie tarefas com<br />intenção e clareza.
-              </h2>
-              <p className="mt-2 text-sm text-white/75 capitalize">{prettyDate}</p>
-            </div>
+  const progressPct = Math.round(((step + 1) / STEPS.length) * 100);
+  const selectedProject = projects.find((p) => p.id === projectId);
+  const selectedAssignee = users.find((u) => u.id === assigneeId);
+  const selectedColumn = COLUMNS.find((c) => c.id === status);
 
-            <ol className="relative space-y-1">
+  return (
+    <Sheet open={open} onOpenChange={(o) => { if (!o) close(); }}>
+      <SheetContent side="right" className="w-full sm:max-w-[1040px] p-0 overflow-hidden gap-0 flex flex-col">
+        {/* Dark Hero Header */}
+        <div
+          className="relative shrink-0 bg-slate-950 text-white px-6 py-5 border-b border-white/10"
+          style={{ backgroundImage: TASK_HERO_SVG, backgroundSize: "cover", backgroundPosition: "center" }}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4 pr-8">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-200">
+                  <Sparkles className="h-3 w-3" /> Nova tarefa
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/15 px-2.5 py-0.5 text-[11px] font-medium text-slate-200">
+                  <CalendarDays className="h-3 w-3" /> <span className="capitalize">{prettyDate}</span>
+                </span>
+                {selectedColumn && (
+                  <span className="inline-flex items-center rounded-full bg-emerald-500/15 border border-emerald-400/25 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
+                    {selectedColumn.title}
+                  </span>
+                )}
+              </div>
+              <SheetTitle className="text-xl font-bold tracking-tight text-white truncate">
+                {title.trim() || "Crie tarefas com intenção e clareza"}
+              </SheetTitle>
+              <SheetDescription className="text-xs text-slate-300">
+                Estruture projeto, subtarefas, responsável, prioridade e coluna do Kanban em etapas guiadas.
+              </SheetDescription>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-xs font-medium text-slate-300">
+                Etapa {step + 1} de {STEPS.length} · {progressPct}%
+              </div>
+            </div>
+          </div>
+          <div className="mt-4 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-sky-400 to-teal-300 transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Body: Left Rail + Main Content */}
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+          <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-border bg-muted/20 p-4 flex flex-col justify-between gap-4 overflow-y-auto">
+            <div className="space-y-1.5">
+              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Etapas da tarefa
+              </div>
               {STEPS.map((s, i) => {
                 const Icon = s.icon;
                 const active = i === step;
                 const done = i < step;
                 return (
-                  <li key={s.id}>
-                    <button
-                      type="button"
-                      onClick={() => { if (i <= step) setStep(i); }}
-                      className={`relative w-full flex items-start gap-3 rounded-xl p-3 text-left transition-all ${
-                        active ? "bg-white/15 backdrop-blur border border-white/25" : "hover:bg-white/5 border border-transparent"
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => { if (i <= step || title.trim()) setStep(i); }}
+                    className={`w-full flex items-start gap-3 rounded-xl border p-2.5 text-left transition-all ${
+                      active
+                        ? "border-primary bg-primary/5 shadow-sm"
+                        : done
+                          ? "border-border/60 bg-background hover:bg-muted/40"
+                          : "border-transparent hover:bg-muted/40"
+                    }`}
+                  >
+                    <div
+                      className={`h-8 w-8 shrink-0 rounded-lg flex items-center justify-center ${
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : done
+                            ? "bg-emerald-500/15 text-emerald-600"
+                            : "bg-muted text-muted-foreground"
                       }`}
                     >
-                      <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-                        done ? "bg-emerald-400/90 border-emerald-300 text-emerald-950"
-                        : active ? "bg-white text-primary border-white"
-                        : "bg-white/10 border-white/20 text-white/70"
-                      }`}>
-                        {done ? <CheckCircle2 className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
-                      </span>
-                      <div className="min-w-0">
-                        <div className={`text-sm font-medium ${active ? "text-white" : "text-white/85"}`}>{s.title}</div>
-                        <div className="text-[11px] text-white/60 leading-tight mt-0.5">{s.desc}</div>
+                      {done ? <CheckCircle2 className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className={`text-sm font-medium leading-tight ${active ? "text-primary" : ""}`}>
+                        {i + 1}. {s.title}
                       </div>
-                    </button>
-                  </li>
+                      <div className="text-[11px] text-muted-foreground mt-0.5">{s.desc}</div>
+                    </div>
+                  </button>
                 );
               })}
-            </ol>
+            </div>
 
-            <div className="relative text-[11px] text-white/60">
-              Passo {step + 1} de {STEPS.length}
-              <div className="mt-2 h-1 w-full rounded-full bg-white/15 overflow-hidden">
-                <div className="h-full bg-white transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+            <div className="rounded-xl border border-border bg-card p-3.5 space-y-2 text-xs">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Resumo em tempo real
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Projeto</span>
+                <span className="font-medium truncate max-w-[130px]">{selectedProject?.name || "—"}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Responsável</span>
+                <span className="font-medium truncate max-w-[130px]">{selectedAssignee?.name || "—"}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Prioridade</span>
+                <span className="font-medium">{priorityMeta[priority].label}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Checklist</span>
+                <span className="font-medium tabular-nums">{checklist.length} subtarefa(s)</span>
+              </div>
+              <div className="flex justify-between gap-2 border-t border-border pt-2">
+                <span className="text-muted-foreground">Estimativa</span>
+                <span className="font-semibold text-primary tabular-nums">{estimatedHours || "0"}h</span>
               </div>
             </div>
           </aside>
 
-          <div className="flex flex-col">
-            <div className="flex items-center justify-between px-7 pt-6">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <CalendarDays className="h-4 w-4" />
-                <span className="capitalize">{prettyDate}</span>
-              </div>
-              <Button variant="ghost" size="icon" onClick={close}><X className="h-4 w-4" /></Button>
-            </div>
-
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             <div className="flex-1 px-7 py-6 overflow-y-auto">
               <div key={step} className="animate-fade-in">
                 {step === 0 && (
@@ -404,8 +464,8 @@ export function CreateTaskWizard({ open, onClose, dueDate, defaultStatus }: Crea
             </div>
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }
 
