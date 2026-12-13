@@ -181,6 +181,9 @@ export class SettingsService {
   private async saveKanban(user: AuthUser, draft: SettingsDraft, ip: string | null) {
     const wip = clampInt(draft.values.wip || "8", 1, 50);
     if (!wip) throw new AppError(400, "VALIDATION", "O limite WIP precisa ficar entre 1 e 50.");
+    const columns = this.parseKanbanDraftColumns(draft.values.columns);
+    if (columns.length < 2) throw new AppError(400, "VALIDATION", "Mantenha ao menos 2 colunas no quadro.");
+    if (columns.length > 12) throw new AppError(400, "VALIDATION", "O quadro pode ter no máximo 12 colunas.");
     await this.repository.saveKanban(user.id, {
       wip,
       capa: checked(draft.toggles.capa, true),
@@ -189,8 +192,42 @@ export class SettingsService {
       tags: checked(draft.toggles.tags, true),
       prazo: checked(draft.toggles.prazo, true),
       arquivar: checked(draft.toggles.arquivar, false),
+      columns,
     }, ip);
-    return {};
+    return { notice: "Colunas e preferências do Kanban salvas." };
+  }
+
+  private parseKanbanDraftColumns(raw?: string) {
+    if (!raw?.trim()) {
+      return [
+        { id: "backlog", title: "Backlog" },
+        { id: "todo", title: "A Fazer" },
+        { id: "analise", title: "Em Análise" },
+        { id: "dev", title: "Em Desenvolvimento" },
+        { id: "aprovacao", title: "Em Aprovação" },
+        { id: "concluido", title: "Concluído" },
+      ];
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new AppError(400, "VALIDATION", "Lista de colunas inválida.");
+    }
+    if (!Array.isArray(parsed)) throw new AppError(400, "VALIDATION", "Lista de colunas inválida.");
+    const seen = new Set<string>();
+    const columns: { id: string; title: string }[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as { id?: unknown; title?: unknown };
+      const id = String(row.id ?? "").trim().slice(0, 40);
+      const title = String(row.title ?? "").trim().slice(0, 80);
+      if (!id || !title) continue;
+      if (seen.has(id)) throw new AppError(400, "VALIDATION", `Coluna duplicada: ${id}`);
+      seen.add(id);
+      columns.push({ id, title });
+    }
+    return columns;
   }
 
   private async saveAutomation(user: AuthUser, draft: SettingsDraft, ip: string | null) {

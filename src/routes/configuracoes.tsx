@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { SettingsWizard, SETTINGS_WIZARDS } from "@/components/settings-wizard";
 import { EmailSettingsSheet } from "@/components/email-settings-sheet";
+import { KanbanSettingsSheet } from "@/components/kanban-settings-sheet";
 import { OrderWorkflowDialog } from "@/components/order-workflow";
 import { ApiError } from "@/lib/api";
 import { reloadSessionUser } from "@/lib/auth";
@@ -48,7 +49,7 @@ const SECTIONS: Section[] = [
   { id: "idioma",       title: "Idioma & Região",   desc: "Idioma, fuso horário e formato",               icon: Languages,  group: "Conta" },
 
   { id: "equipe",       title: "Equipe & Papéis",   desc: "Membros, permissões e departamentos",          icon: Users,      group: "Workspace" },
-  { id: "kanban",       title: "Kanban & Cards",    desc: "Colunas, WIP, capa e campos exibidos",         icon: LayoutGrid, group: "Workspace" },
+  { id: "kanban",       title: "Kanban & Cards",    desc: "Gerenciar colunas, ordem, WIP e cards",       icon: LayoutGrid, group: "Workspace" },
   { id: "automacoes",   title: "Automações",        desc: "Regras, gatilhos e fluxos automáticos",        icon: Zap,        badge: "Beta", group: "Workspace" },
   { id: "atividades",   title: "Atividades",        desc: "Histórico, logs e timeline de eventos",        icon: Activity,   group: "Workspace" },
 
@@ -161,7 +162,15 @@ function SettingsPage() {
           onSave={(payload) => saveModule("email", payload)}
         />
       )}
-      {config && active && active !== "email" && (
+      {active === "kanban" && (
+        <KanbanSettingsSheet
+          open
+          seed={settings ? wizardSeed("kanban", settings) : undefined}
+          onClose={() => setActive(null)}
+          onSave={(payload) => saveModule("kanban", payload)}
+        />
+      )}
+      {config && active && active !== "email" && active !== "kanban" && (
         <SettingsWizard
           key={active}
           open={!!active}

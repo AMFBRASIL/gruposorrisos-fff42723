@@ -14,7 +14,7 @@ import { useStock, materials, categories, clinics, getMaterial, getClinic, balan
 import type { Material } from "@/lib/stock";
 import { StockCodeScanner } from './stock-code-scanner';
 import { MovementReview } from './movement-review';
-import { Package, Tag, Boxes, FileCheck2, ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, MapPin, Hash, Route as RouteIcon, ListChecks, CalendarClock, Stethoscope, Trash2, Wrench, Scissors, Sparkles, ShieldCheck, Briefcase, FileText, Shapes, Search, CheckCircle2, ClipboardCheck, Loader2, Minus, Plus, Save } from "lucide-react";
+import { Package, Tag, Boxes, FileCheck2, ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, ArrowLeft, ArrowRight, Check, MapPin, Hash, Route as RouteIcon, ListChecks, CalendarClock, Stethoscope, Trash2, Wrench, Scissors, Sparkles, ShieldCheck, Briefcase, FileText, Shapes, Search, CheckCircle2, ClipboardCheck, Loader2, Minus, Plus, Save, Truck } from "lucide-react";
 
 const INVENTORY_DRAFTS_KEY = "gs_inventory_drafts_v2";
 export type InventoryDraft = { id: string; branchId: string; scope: string; blind: boolean; counts: Record<string, string>; step: number; savedAt: string };
@@ -869,32 +869,518 @@ export function NewInventoryWizard({ open, onClose, initialDraft }: { open: bool
   );
 }
 
+const TRANSFER_HERO_BG =
+  `url("data:image/svg+xml,%3Csvg width='800' height='260' viewBox='0 0 800 260' xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%230b1220'/%3E%3Cstop offset='55%25' stop-color='%23111f33'/%3E%3Cstop offset='100%25' stop-color='%230f2f2a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='800' height='260' fill='url(%23g)'/%3E%3Ccircle cx='710' cy='30' r='160' fill='%2314b8a6' fill-opacity='0.12'/%3E%3Ccircle cx='120' cy='240' r='130' fill='%2338bdf8' fill-opacity='0.09'/%3E%3C/svg%3E")`;
+
+const TRANSFER_STEPS = [
+  { title: "Rota", desc: "Origem e destino da transferência", icon: RouteIcon },
+  { title: "Itens", desc: "Materiais e quantidades", icon: ListChecks },
+  { title: "Revisão", desc: "Confirme e solicite", icon: FileCheck2 },
+] as const;
+
 export function NewTransferWizard({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const s = useStock(); const vis = useVisibleClinics();
+  const s = useStock();
+  const vis = useVisibleClinics();
+  const defaultFrom = clinics.find((c) => c.kind === "cd")?.id ?? clinics[0]?.id ?? "";
+  const defaultTo =
+    vis.find((c) => c.kind !== "cd" && c.id !== defaultFrom)?.id ??
+    clinics.find((c) => c.id !== defaultFrom)?.id ??
+    "";
+
   const [step, setStep] = useState(0);
-  const [fromId, setFrom] = useState(clinics.find(c => c.kind === "cd")?.id ?? clinics[0]?.id ?? ""); const [toId, setTo] = useState(vis.find(c => c.kind !== "cd")?.id ?? clinics.find(c => c.id !== (clinics.find(x => x.kind === "cd")?.id ?? clinics[0]?.id))?.id ?? "");
+  const [fromId, setFrom] = useState(defaultFrom);
+  const [toId, setTo] = useState(defaultTo);
   const [items, setItems] = useState<{ materialId: string; qty: number }[]>([]);
-  const [pick, setPick] = useState(materials[0]?.id ?? "");
-  const steps = [{ title: "Rota", desc: "Origem e destino", icon: RouteIcon }, { title: "Itens", desc: "Materiais e quantidades", icon: ListChecks }, { title: "Revisão", desc: "Confirme a solicitação", icon: FileCheck2 }];
-  const finish = () => { void createTransfer({ fromId, toId, items }).then(e => { if (e) return toast.error(e); toast.success("Transferência solicitada"); onClose(); }); };
-  const value = items.reduce((a, i) => a + i.qty * getMaterial(i.materialId).cost, 0);
+  const [search, setSearch] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const validItems = items.filter((i) => i.materialId && i.qty > 0);
+  const totalUnits = validItems.reduce((a, i) => a + i.qty, 0);
+  const value = validItems.reduce((a, i) => a + i.qty * getMaterial(i.materialId).cost, 0);
+  const insufficient = validItems.some((i) => balanceOf(s, i.materialId, fromId) < i.qty);
+  const progress = Math.round(((step + 1) / TRANSFER_STEPS.length) * 100);
+  const canAdvance =
+    !saving &&
+    (step === 0
+      ? Boolean(fromId && toId && fromId !== toId)
+      : validItems.length > 0 && !insufficient);
+
+  const catalog = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const list = term
+      ? materials.filter(
+          (m) =>
+            m.name.toLowerCase().includes(term) ||
+            m.code.toLowerCase().includes(term) ||
+            m.category.toLowerCase().includes(term),
+        )
+      : materials;
+    return list.slice(0, 40);
+  }, [search]);
+
+  const addItem = (materialId: string) => {
+    setItems((prev) => {
+      const exists = prev.find((i) => i.materialId === materialId);
+      if (exists) {
+        return prev.map((i) => (i.materialId === materialId ? { ...i, qty: i.qty + 1 } : i));
+      }
+      return [...prev, { materialId, qty: 1 }];
+    });
+  };
+
+  const finish = () => {
+    if (!canAdvance || saving) return;
+    setSaving(true);
+    void createTransfer({ fromId, toId, items: validItems }).then((e) => {
+      setSaving(false);
+      if (e) return toast.error(e);
+      toast.success("Transferência solicitada com sucesso.");
+      onClose();
+    });
+  };
+
   return (
-    <WizardShell open={open} onClose={onClose} badge="Nova transferência" headline={<>Equilibre o estoque<br /><span className="opacity-60">entre as unidades.</span></>} sub="Solicitação → aprovação → separação → trânsito → recebimento." steps={steps} step={step} setStep={setStep}
-      footer={<WizardFooter step={step} last={2} onClose={onClose} setStep={setStep} onFinish={finish} finishLabel="Solicitar transferência" canNext={step === 0 ? fromId !== toId : items.length > 0} />}>
-      {step === 0 && <>
-        <div><FieldLabel>Origem</FieldLabel><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{clinics.map(c => <OptionCard key={c.id} selected={fromId === c.id} onClick={() => setFrom(c.id)} icon={MapPin} title={c.name} desc={c.city} />)}</div></div>
-        <div><FieldLabel>Destino</FieldLabel><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{vis.filter(c => c.id !== fromId).map(c => <OptionCard key={c.id} selected={toId === c.id} onClick={() => setTo(c.id)} icon={MapPin} title={c.name} desc={c.city} />)}</div></div>
-      </>}
-      {step === 1 && <>
-        <MaterialPicker value={pick} onChange={setPick} clinicId={fromId} />
-        <Button variant="outline" disabled={!pick || items.some(i => i.materialId === pick)} onClick={() => setItems([...items, { materialId: pick, qty: 1 }])}>Adicionar {pick ? getMaterial(pick).name : "material"}</Button>
-        <div className="rounded-xl border border-border divide-y divide-border">
-          {items.length === 0 && <div className="p-6 text-center text-sm text-muted-foreground">Nenhum item adicionado.</div>}
-          {items.map(i => { const m = getMaterial(i.materialId); const b = balanceOf(s, i.materialId, fromId); return <div key={i.materialId} className="flex items-center gap-3 p-3"><div className="flex-1"><div className="text-sm font-medium">{m.name}</div><div className={`text-xs ${b < i.qty ? "text-destructive" : "text-muted-foreground"}`}>Disponível na origem: {b} {m.unit}</div></div><Input type="number" min={1} className="h-8 w-24" value={i.qty} onChange={e => setItems(items.map(x => x.materialId === i.materialId ? { ...x, qty: Number(e.target.value) } : x))} /><Button size="icon" variant="ghost" aria-label="Remover" onClick={() => setItems(items.filter(x => x.materialId !== i.materialId))}><Trash2 className="h-4 w-4" /></Button></div>; })}
+    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+      <SheetContent
+        side="right"
+        className="w-full sm:max-w-[960px] p-0 gap-0 flex flex-col overflow-hidden bg-background"
+      >
+        <div
+          className="relative shrink-0 px-6 pt-6 pb-5 text-white border-b border-white/10 bg-slate-950"
+          style={{ backgroundImage: TRANSFER_HERO_BG, backgroundSize: "cover", backgroundPosition: "center" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-10">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge className="bg-teal-500/20 text-teal-200 border border-teal-400/30 hover:bg-teal-500/20">
+                <Truck className="h-3 w-3 mr-1" />
+                Nova Transferência
+              </Badge>
+              <Badge className="bg-white/10 text-slate-200 border border-white/15 hover:bg-white/10">
+                {validItems.length} {validItems.length === 1 ? "item" : "itens"} · {brl(value)}
+              </Badge>
+            </div>
+            <span className="text-xs text-slate-300 font-medium">
+              Etapa {step + 1} de {TRANSFER_STEPS.length} · {progress}%
+            </span>
+          </div>
+
+          <div className="mt-3">
+            <SheetTitle className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Equilibre o estoque entre unidades
+            </SheetTitle>
+            <SheetDescription className="text-slate-300 text-sm mt-1">
+              Solicitação → aprovação → separação → trânsito → recebimento. Monte a rota e os materiais a enviar.
+            </SheetDescription>
+          </div>
+
+          <div className="mt-4 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-teal-400 to-sky-400 transition-all duration-300"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
         </div>
-      </>}
-      {step === 2 && <ReviewGrid items={[["Origem", getClinic(fromId).name], ["Destino", getClinic(toId).name], ["Itens", String(items.length)], ["Unidades", String(items.reduce((a, i) => a + i.qty, 0))], ["Valor estimado", brl(value)], ["Status inicial", "Solicitada"]]} />}
-    </WizardShell>
+
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+          <aside className="w-full md:w-[270px] shrink-0 max-h-[30dvh] md:max-h-none border-b md:border-b-0 md:border-r border-border bg-muted/20 p-4 flex flex-col justify-between gap-4 overflow-y-auto">
+            <nav className="space-y-1.5">
+              {TRANSFER_STEPS.map((sStep, idx) => {
+                const Icon = sStep.icon;
+                const isActive = idx === step;
+                const isDone = idx < step;
+                return (
+                  <button
+                    key={sStep.title}
+                    type="button"
+                    onClick={() => setStep(idx)}
+                    className={`w-full text-left rounded-xl px-3 py-2.5 transition-all flex items-start gap-3 border ${
+                      isActive
+                        ? "bg-background border-primary/40 shadow-sm text-foreground"
+                        : isDone
+                          ? "bg-background/60 border-transparent hover:border-border text-foreground"
+                          : "border-transparent text-muted-foreground hover:bg-background/40"
+                    }`}
+                  >
+                    <div
+                      className={`mt-0.5 h-7 w-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        isActive
+                          ? "bg-primary text-primary-foreground"
+                          : isDone
+                            ? "bg-emerald-500/15 text-emerald-600"
+                            : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {isDone ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold leading-tight truncate">{sStep.title}</div>
+                      <div className="text-xs text-muted-foreground mt-0.5 leading-snug">{sStep.desc}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="rounded-xl border border-border bg-background p-3.5 space-y-2.5 text-xs">
+              <div className="font-semibold text-foreground uppercase tracking-wider text-[10px]">
+                Resumo da transferência
+              </div>
+              <div className="space-y-1.5 text-muted-foreground">
+                <div className="flex justify-between gap-2">
+                  <span>Origem</span>
+                  <span className="font-medium text-foreground truncate max-w-[140px]">
+                    {fromId ? getClinic(fromId).name : "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>Destino</span>
+                  <span className="font-medium text-foreground truncate max-w-[140px]">
+                    {toId ? getClinic(toId).name : "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>Itens / Volume</span>
+                  <span className="font-medium text-foreground">
+                    {validItems.length} · {totalUnits} un
+                  </span>
+                </div>
+                <div className="pt-1.5 border-t border-border flex justify-between gap-2">
+                  <span className="font-medium text-foreground">Valor estimado</span>
+                  <span className="font-bold text-primary">{brl(value)}</span>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-6">
+            {step === 0 && (
+              <div className="space-y-6">
+                <div className="space-y-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground">Unidade de origem</h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      De onde o estoque será separado e expedido.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {clinics.map((c) => {
+                      const selected = fromId === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setFrom(c.id);
+                            if (toId === c.id) setTo(vis.find((x) => x.id !== c.id)?.id ?? "");
+                          }}
+                          className={`text-left rounded-xl border p-4 transition-all ${
+                            selected
+                              ? "border-primary bg-primary/5 ring-1 ring-primary/30 shadow-sm"
+                              : "border-border bg-card hover:border-primary/40 hover:bg-muted/30"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div
+                                className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 ${
+                                  selected ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                                }`}
+                              >
+                                <MapPin className="h-4 w-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold truncate">{c.name}</div>
+                                <div className="text-xs text-muted-foreground truncate">
+                                  {c.kind === "cd" ? "Centro de Distribuição" : c.city || "Unidade clínica"}
+                                </div>
+                              </div>
+                            </div>
+                            {selected && (
+                              <div className="h-5 w-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                                <Check className="h-3 w-3" />
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-3 pt-2 border-t border-border">
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground">Unidade de destino</h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Para onde o material será enviado e recebido.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {vis
+                      .filter((c) => c.id !== fromId)
+                      .map((c) => {
+                        const selected = toId === c.id;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setTo(c.id)}
+                            className={`text-left rounded-xl border p-4 transition-all ${
+                              selected
+                                ? "border-primary bg-primary/5 ring-1 ring-primary/30 shadow-sm"
+                                : "border-border bg-card hover:border-primary/40 hover:bg-muted/30"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div
+                                  className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 ${
+                                    selected ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                                  }`}
+                                >
+                                  <Truck className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-sm font-semibold truncate">{c.name}</div>
+                                  <div className="text-xs text-muted-foreground truncate">
+                                    {c.kind === "cd" ? "Centro de Distribuição" : c.city || "Unidade clínica"}
+                                  </div>
+                                </div>
+                              </div>
+                              {selected && (
+                                <div className="h-5 w-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                                  <Check className="h-3 w-3" />
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {step === 1 && (
+              <div className="space-y-5">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Itens da transferência ({validItems.length})
+                    </h3>
+                    <span className="text-xs text-muted-foreground">
+                      Disponível em <strong className="text-foreground">{getClinic(fromId).name}</strong>
+                    </span>
+                  </div>
+
+                  {items.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
+                      Nenhum item adicionado. Use o catálogo abaixo para incluir materiais.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {items.map((line) => {
+                        const mat = getMaterial(line.materialId);
+                        const available = balanceOf(s, line.materialId, fromId);
+                        const over = available < line.qty;
+                        return (
+                          <div
+                            key={line.materialId}
+                            className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 ${
+                              over ? "border-destructive/40 bg-destructive/5" : "border-border bg-card"
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-medium truncate">{mat.name}</div>
+                              <div className={`text-xs ${over ? "text-destructive" : "text-muted-foreground"}`}>
+                                Disponível: {available} {mat.unit} · {brl(mat.cost)}/{mat.unit}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <Input
+                                type="number"
+                                min={1}
+                                value={line.qty}
+                                onChange={(e) =>
+                                  setItems((prev) =>
+                                    prev.map((x) =>
+                                      x.materialId === line.materialId
+                                        ? { ...x, qty: Math.max(1, Number(e.target.value) || 1) }
+                                        : x,
+                                    ),
+                                  )
+                                }
+                                className="w-24 h-8 text-right font-semibold"
+                              />
+                              <span className="text-xs text-muted-foreground w-8">{mat.unit}</span>
+                              <span className="text-sm font-semibold min-w-[78px] text-right">
+                                {brl(line.qty * mat.cost)}
+                              </span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                onClick={() => setItems((prev) => prev.filter((x) => x.materialId !== line.materialId))}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {insufficient && (
+                    <p className="text-xs text-destructive">
+                      Há itens com quantidade acima do disponível na origem. Ajuste antes de avançar.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-3 pt-2 border-t border-border">
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground">Adicionar do catálogo</h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Busque por nome, código ou categoria. Clique para incluir na transferência.
+                    </p>
+                  </div>
+                  <div className="relative">
+                    <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Buscar material..."
+                      className="pl-9"
+                    />
+                  </div>
+                  <div className="rounded-xl border border-border divide-y divide-border max-h-[260px] overflow-y-auto">
+                    {catalog.map((m) => {
+                      const inCart = items.find((i) => i.materialId === m.id);
+                      const available = balanceOf(s, m.id, fromId);
+                      return (
+                        <div
+                          key={m.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium truncate">{m.name}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {m.code} · Disp. {available} {m.unit} · {brl(m.cost)}/{m.unit}
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={inCart ? "secondary" : "outline"}
+                            onClick={() => addItem(m.id)}
+                          >
+                            <Plus className="h-3.5 w-3.5 mr-1" />
+                            {inCart ? `+1 (${inCart.qty})` : "Adicionar"}
+                          </Button>
+                        </div>
+                      );
+                    })}
+                    {catalog.length === 0 && (
+                      <div className="p-5 text-center text-xs text-muted-foreground">
+                        Nenhum material encontrado para "{search}".
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">Revisão da transferência</h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Confira a rota e os itens antes de abrir a solicitação logística.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="rounded-xl border border-border bg-card p-3.5">
+                    <div className="text-xs text-muted-foreground">Origem</div>
+                    <div className="text-sm font-semibold mt-1 truncate">{getClinic(fromId).name}</div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-card p-3.5">
+                    <div className="text-xs text-muted-foreground">Destino</div>
+                    <div className="text-sm font-semibold mt-1 truncate">{getClinic(toId).name}</div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-card p-3.5">
+                    <div className="text-xs text-muted-foreground">Volume</div>
+                    <div className="text-sm font-semibold mt-1">
+                      {validItems.length} itens · {totalUnits} un
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-card p-3.5">
+                    <div className="text-xs text-muted-foreground">Valor estimado</div>
+                    <div className="text-sm font-bold text-primary mt-1">{brl(value)}</div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-border overflow-hidden">
+                  <div className="bg-muted/40 px-4 py-2.5 border-b border-border text-xs font-semibold text-muted-foreground flex justify-between">
+                    <span>Itens a transferir</span>
+                    <span>Status inicial: Solicitada</span>
+                  </div>
+                  <div className="divide-y divide-border max-h-[300px] overflow-y-auto">
+                    {validItems.map((line) => {
+                      const mat = getMaterial(line.materialId);
+                      return (
+                        <div key={line.materialId} className="px-4 py-2.5 flex items-center justify-between gap-3 text-sm">
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">{mat.name}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {mat.code} · {brl(mat.cost)} / {mat.unit}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-semibold">
+                              {line.qty} {mat.unit}
+                            </div>
+                            <div className="text-xs text-muted-foreground">{brl(line.qty * mat.cost)}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="shrink-0 border-t border-border bg-background px-6 py-4 flex items-center justify-between gap-3">
+          <div>
+            {step > 0 ? (
+              <Button type="button" variant="outline" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={saving}>
+                <ArrowLeft className="h-4 w-4 mr-1.5" />
+                Voltar
+              </Button>
+            ) : (
+              <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
+                Cancelar
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {step < TRANSFER_STEPS.length - 1 ? (
+              <Button type="button" onClick={() => setStep((s) => s + 1)} disabled={!canAdvance}>
+                Avançar
+                <ArrowRight className="h-4 w-4 ml-1.5" />
+              </Button>
+            ) : (
+              <Button type="button" onClick={finish} disabled={!canAdvance}>
+                <ArrowLeftRight className="h-4 w-4 mr-1.5" />
+                {saving ? "Solicitando..." : "Solicitar transferência"}
+              </Button>
+            )}
+          </div>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 

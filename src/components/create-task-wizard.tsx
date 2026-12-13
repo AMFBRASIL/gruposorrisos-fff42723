@@ -9,7 +9,8 @@ import {
   CalendarDays, FileText, Users as UsersIcon, Layers, Flag, CheckCircle2,
   Sparkles, ArrowRight, ArrowLeft, X, ListChecks, Plus, Trash2,
 } from "lucide-react";
-import { COLUMNS, priorityMeta, type Priority, type ChecklistItem } from "@/lib/mock-data";
+import { priorityMeta, type Priority, type ChecklistItem } from "@/lib/mock-data";
+import { useKanbanColumns } from "@/lib/settings";
 import { tasksStore, useProjects, useUserProfiles } from "@/lib/store";
 import wizardBg from "@/assets/wizard-bg.jpg";
 
@@ -41,6 +42,7 @@ const localToday = () => {
 };
 
 export function CreateTaskWizard({ open, onClose, dueDate, defaultStatus }: CreateTaskWizardProps) {
+  const columns = useKanbanColumns();
   const projects = useProjects();
   const users = useUserProfiles();
   const iso = dueDate ?? localToday();
@@ -50,7 +52,7 @@ export function CreateTaskWizard({ open, onClose, dueDate, defaultStatus }: Crea
   const [projectId, setProjectId] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
   const [priority, setPriority] = useState<Priority>("normal");
-  const [status, setStatus] = useState(defaultStatus ?? COLUMNS[1].id);
+  const [status, setStatus] = useState(defaultStatus ?? columns[1]?.id ?? "todo");
   const [estimatedHours, setEstimatedHours] = useState("4");
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [newItem, setNewItem] = useState("");
@@ -75,7 +77,7 @@ export function CreateTaskWizard({ open, onClose, dueDate, defaultStatus }: Crea
     setStep(0);
     setTitle(""); setDescription(""); setProjectId(projects[0]?.id ?? "");
     setAssigneeId(users[0]?.id ?? ""); setPriority("normal");
-    setStatus(defaultStatus ?? COLUMNS[1].id); setEstimatedHours("4");
+    setStatus(defaultStatus ?? columns[1]?.id ?? "todo"); setEstimatedHours("4");
     setChecklist([]); setNewItem("");
   };
 
@@ -99,12 +101,12 @@ export function CreateTaskWizard({ open, onClose, dueDate, defaultStatus }: Crea
   const canNext = step === 0 ? title.trim().length > 0 : true;
   const project = projects.find(p => p.id === projectId);
   const assignee = users.find(u => u.id === assigneeId);
-  const column = COLUMNS.find(c => c.id === status);
+  const column = columns.find(c => c.id === status);
 
   const progressPct = Math.round(((step + 1) / STEPS.length) * 100);
   const selectedProject = projects.find((p) => p.id === projectId);
   const selectedAssignee = users.find((u) => u.id === assigneeId);
-  const selectedColumn = COLUMNS.find((c) => c.id === status);
+  const selectedColumn = columns.find((c) => c.id === status);
 
   return (
     <Sheet open={open} onOpenChange={(o) => { if (!o) close(); }}>
@@ -380,7 +382,7 @@ export function CreateTaskWizard({ open, onClose, dueDate, defaultStatus }: Crea
                     <div>
                       <Label className="text-xs uppercase tracking-wide text-muted-foreground">Coluna do Kanban</Label>
                       <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {COLUMNS.map(c => (
+                        {columns.map(c => (
                           <button
                             key={c.id} type="button" onClick={() => setStatus(c.id)}
                             className={`rounded-lg border p-3 text-left transition-all ${

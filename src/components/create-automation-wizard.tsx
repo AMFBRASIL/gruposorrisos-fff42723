@@ -23,7 +23,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { automationsStore } from "@/lib/store";
 import { AUTOMATION_MODULES, actionsFor, eventById, moduleById } from "@/lib/automation-catalog";
-import { COLUMNS, priorityMeta, type ActionType, type AutomationRule, type Priority } from "@/lib/mock-data";
+import { priorityMeta, type ActionType, type AutomationRule, type Priority } from "@/lib/mock-data";
+import { useKanbanColumns } from "@/lib/settings";
 
 const HERO_BG_SVG =
   `url("data:image/svg+xml,%3Csvg width='800' height='260' viewBox='0 0 800 260' xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%230b1220'/%3E%3Cstop offset='55%25' stop-color='%23161b33'/%3E%3Cstop offset='100%25' stop-color='%231e1b4b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='800' height='260' fill='url(%23g)'/%3E%3Ccircle cx='700' cy='30' r='160' fill='%23f59e0b' fill-opacity='0.10'/%3E%3Ccircle cx='120' cy='240' r='130' fill='%236366f1' fill-opacity='0.10'/%3E%3C/svg%3E")`;
@@ -132,6 +133,7 @@ function payloadFor(
 }
 
 function Form({ open, rule, onClose }: { open: boolean; rule: AutomationRule | null; onClose: () => void }) {
+  const columns = useKanbanColumns();
   const [step, setStep] = useState(0);
   const [moduleId, setModuleId] = useState(rule?.module || "tarefas");
   const [trigger, setTrigger] = useState(rule?.trigger || moduleById(rule?.module).events[0].id);
@@ -514,7 +516,7 @@ function Form({ open, rule, onClose }: { open: boolean; rule: AutomationRule | n
                         className={SELECT_CLS}
                       >
                         <option value="">Qualquer coluna</option>
-                        {COLUMNS.map((column) => (
+                        {columns.map((column) => (
                           <option key={column.id} value={column.id}>
                             {column.title}
                           </option>
@@ -529,7 +531,7 @@ function Form({ open, rule, onClose }: { open: boolean; rule: AutomationRule | n
                         className={SELECT_CLS}
                       >
                         <option value="">Qualquer coluna</option>
-                        {COLUMNS.map((column) => (
+                        {columns.map((column) => (
                           <option key={column.id} value={column.id}>
                             {column.title}
                           </option>
@@ -604,7 +606,7 @@ function Form({ open, rule, onClose }: { open: boolean; rule: AutomationRule | n
                             onChange={(event) => setActionConfig({ ...actionConfig, status: event.target.value })}
                             className={SELECT_CLS}
                           >
-                            {COLUMNS.map((column) => (
+                            {columns.map((column) => (
                               <option key={column.id} value={column.id}>
                                 {column.title}
                               </option>

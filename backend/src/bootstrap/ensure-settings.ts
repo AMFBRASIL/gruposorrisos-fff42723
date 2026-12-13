@@ -1,4 +1,4 @@
-import type { Pool } from "../database/pool.js";
+import type { Pool, RowDataPacket } from "../database/pool.js";
 
 export async function ensureSettings(pool: Pool, log: (message: string) => void) {
   await pool.query(`
@@ -123,5 +123,14 @@ export async function ensureSettings(pool: Pool, log: (message: string) => void)
   `);
 
   await pool.query("INSERT IGNORE INTO platform_settings (id) VALUES (1)");
+
+  const [kanbanCols] = await pool.query<RowDataPacket[]>(
+    `SELECT 1 AS ok FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'platform_settings' AND COLUMN_NAME = 'kanban_columns' LIMIT 1`,
+  );
+  if (!kanbanCols.length) {
+    await pool.query("ALTER TABLE platform_settings ADD COLUMN kanban_columns JSON NULL");
+  }
+
   log("Configurações verificadas.");
 }

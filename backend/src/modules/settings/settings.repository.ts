@@ -168,6 +168,7 @@ export class SettingsRepository {
         tags: flag(platform.show_tags, true),
         prazo: flag(platform.show_due, true),
         arquivar: flag(platform.auto_archive),
+        columns: this.parseKanbanColumns(platform.kanban_columns),
       },
       automation: {
         gatilho: text(rule?.trigger_code) || "concluido",
@@ -343,7 +344,20 @@ export class SettingsRepository {
     }, actorId, ip, "Atualizou as regras da equipe");
   }
 
-  async saveKanban(actorId: string, input: { wip: number; capa: boolean; avatares: boolean; checklist: boolean; tags: boolean; prazo: boolean; arquivar: boolean }, ip: string | null) {
+  async saveKanban(
+    actorId: string,
+    input: {
+      wip: number;
+      capa: boolean;
+      avatares: boolean;
+      checklist: boolean;
+      tags: boolean;
+      prazo: boolean;
+      arquivar: boolean;
+      columns: { id: string; title: string }[];
+    },
+    ip: string | null,
+  ) {
     await this.touchPlatform("kanban", {
       kanban_wip: input.wip,
       show_cover: input.capa ? 1 : 0,
@@ -352,6 +366,7 @@ export class SettingsRepository {
       show_tags: input.tags ? 1 : 0,
       show_due: input.prazo ? 1 : 0,
       auto_archive: input.arquivar ? 1 : 0,
+      kanban_columns: JSON.stringify(input.columns),
     }, actorId, ip, "Atualizou o kanban");
   }
 
@@ -534,6 +549,42 @@ export class SettingsRepository {
   private async departmentId(name: string) {
     const [rows] = await this.pool.query<SqlRow[]>(`SELECT id FROM departments WHERE name = ? LIMIT 1`, [name]);
     return rows[0] ? String(rows[0].id) : null;
+  }
+
+  private parseKanbanColumns(raw: unknown): { id: string; title: string }[] {
+    const fallback = [
+      { id: "backlog", title: "Backlog" },
+      { id: "todo", title: "A Fazer" },
+      { id: "analise", title: "Em Análise" },
+      { id: "dev", title: "Em Desenvolvimento" },
+      { id: "aprovacao", title: "Em Aprovação" },
+      { id: "concluido", title: "Concluído" },
+    ];
+    let parsed: unknown = raw;
+    if (typeof raw === "string" && raw.trim()) {
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return fallback;
+      }
+    }
+    if (!Array.isArray(parsed)) return fallback;
+    const columns = parsed
+      .map((item) => {
+        if (!item || typeof item !== "object") return null;
+        const row = item as { id?: unknown; title?: unknown };
+        const id = text(row.id).trim().slice(0, 40);
+        const title = text(row.title).trim().slice(0, 80);
+        return id && title ? { id, title } : null;
+      })
+      .filter((item): item is { id: string; title: string } => Boolean(item));
+    const seen = new Set<string>();
+    const unique = columns.filter((column) => {
+      if (seen.has(column.id)) return false;
+      seen.add(column.id);
+      return true;
+    });
+    return unique.length >= 2 ? unique.slice(0, 12) : fallback;
   }
 
   private openSecrets(payload: string) {

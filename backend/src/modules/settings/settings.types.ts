@@ -8,7 +8,16 @@ export type SettingsSnapshot = {
   privacy: { perfil: string; online: boolean; indexacao: boolean; anonimos: boolean };
   security: { fator: string; expira: string; sso: boolean; alertas: boolean };
   team: { link: boolean; aprovacao: boolean; dominio: string; papel: string };
-  kanban: { wip: string; capa: boolean; avatares: boolean; checklist: boolean; tags: boolean; prazo: boolean; arquivar: boolean };
+  kanban: {
+    wip: string;
+    capa: boolean;
+    avatares: boolean;
+    checklist: boolean;
+    tags: boolean;
+    prazo: boolean;
+    arquivar: boolean;
+    columns: { id: string; title: string }[];
+  };
   automation: { gatilho: string; acao: string };
   activity: { historico: boolean; logs: boolean; visualizou: boolean; dias: string };
   email: {

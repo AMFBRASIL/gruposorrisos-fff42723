@@ -102,7 +102,9 @@ export interface AutomationRule {
   color: string;
 }
 
-export const COLUMNS: { id: string; title: string }[] = [
+export type KanbanColumn = { id: string; title: string };
+
+export const DEFAULT_COLUMNS: KanbanColumn[] = [
   { id: "backlog", title: "Backlog" },
   { id: "todo", title: "A Fazer" },
   { id: "analise", title: "Em Análise" },
@@ -110,6 +112,16 @@ export const COLUMNS: { id: string; title: string }[] = [
   { id: "aprovacao", title: "Em Aprovação" },
   { id: "concluido", title: "Concluído" },
 ];
+
+/** Live board columns (synced from Configurações → Kanban). */
+export let COLUMNS: KanbanColumn[] = DEFAULT_COLUMNS.map((c) => ({ ...c }));
+
+export function setKanbanColumns(next: KanbanColumn[]) {
+  const cleaned = next
+    .map((c) => ({ id: String(c.id || "").trim(), title: String(c.title || "").trim() }))
+    .filter((c) => c.id && c.title);
+  COLUMNS = cleaned.length ? cleaned.map((c) => ({ ...c })) : DEFAULT_COLUMNS.map((c) => ({ ...c }));
+}
 
 export const users: User[] = [
   { id: "u1", name: "Maria Silva", email: "maria@gruposorrisos.com", role: "Gerente", department: "Operações", initials: "MS", color: "oklch(0.65 0.18 25)" },

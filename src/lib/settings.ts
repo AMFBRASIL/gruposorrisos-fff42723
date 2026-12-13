@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { ApiError, apiRequest } from "@/lib/api";
 import { getAccessToken } from "@/lib/auth";
 import { applyThemePreference, getThemeMode, type ThemeMode } from "@/lib/store";
+import { DEFAULT_COLUMNS, setKanbanColumns } from "@/lib/mock-data";
 
 export type SettingsSnapshot = {
   canManage: boolean;
@@ -14,7 +15,16 @@ export type SettingsSnapshot = {
   privacy: { perfil: string; online: boolean; indexacao: boolean; anonimos: boolean };
   security: { fator: string; expira: string; sso: boolean; alertas: boolean };
   team: { link: boolean; aprovacao: boolean; dominio: string; papel: string };
-  kanban: { wip: string; capa: boolean; avatares: boolean; checklist: boolean; tags: boolean; prazo: boolean; arquivar: boolean };
+  kanban: {
+    wip: string;
+    capa: boolean;
+    avatares: boolean;
+    checklist: boolean;
+    tags: boolean;
+    prazo: boolean;
+    arquivar: boolean;
+    columns: { id: string; title: string }[];
+  };
   automation: { gatilho: string; acao: string };
   activity: { historico: boolean; logs: boolean; visualizou: boolean; dias: string };
   email: {
@@ -165,6 +175,11 @@ export function wizardSeed(module: string, current: SettingsSnapshot): SettingsS
   }
   if (module === "kanban") {
     values.wip = current.kanban.wip;
+    values.columns = JSON.stringify(
+      Array.isArray(current.kanban.columns) && current.kanban.columns.length
+        ? current.kanban.columns
+        : DEFAULT_COLUMNS,
+    );
     Object.assign(toggles, {
       capa: current.kanban.capa,
       avatares: current.kanban.avatares,
@@ -254,7 +269,14 @@ function isTheme(value: string): value is ThemeMode {
   return value === "claro" || value === "escuro" || value === "auto";
 }
 
+export function useKanbanColumns() {
+  const current = useSettings();
+  return current?.kanban.columns?.length ? current.kanban.columns : DEFAULT_COLUMNS;
+}
+
 function applySettings(current: SettingsSnapshot) {
+  if (current.kanban.columns?.length) setKanbanColumns(current.kanban.columns);
+  else setKanbanColumns(DEFAULT_COLUMNS);
   if (typeof document === "undefined") return;
   if (current.touched.account.includes("aparencia")) {
     if (isTheme(current.appearance.tema)) applyThemePreference(current.appearance.tema);

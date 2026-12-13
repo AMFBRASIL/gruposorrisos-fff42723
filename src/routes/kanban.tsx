@@ -1,11 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/app-shell";
-import { COLUMNS, type Task } from "@/lib/mock-data";
+import { type Task } from "@/lib/mock-data";
 import { useProjects, useTasks, tasksStore } from "@/lib/store";
+import { useKanbanColumns } from "@/lib/settings";
 import { TaskCard } from "@/components/task-card";
 import { DndContext, DragOverlay, PointerSensor, useSensor, useSensors, useDroppable, useDraggable, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { useMemo, useState } from "react";
-import { Plus, Filter } from "lucide-react";
+import { Plus, Filter, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TaskDialog } from "@/components/task-dialog";
@@ -59,6 +60,7 @@ function Column({ id, title, tasks, onOpen, onCreate }: { id: string; title: str
 function KanbanPage() {
   const tasks = useTasks();
   const projects = useProjects();
+  const columns = useKanbanColumns();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [projectFilter, setProjectFilter] = useState<string>("all");
   const [openTask, setOpenTask] = useState<Task | null>(null);
@@ -68,10 +70,10 @@ function KanbanPage() {
   const filtered = useMemo(() => projectFilter === "all" ? tasks : tasks.filter(t => t.projectId === projectFilter), [tasks, projectFilter]);
   const byCol = useMemo(() => {
     const map: Record<string, Task[]> = {};
-    COLUMNS.forEach(c => map[c.id] = []);
+    columns.forEach(c => map[c.id] = []);
     filtered.forEach(t => { if (map[t.status]) map[t.status].push(t); });
     return map;
-  }, [filtered]);
+  }, [filtered, columns]);
 
   const activeTask = activeId ? tasks.find(t => t.id === activeId) : null;
 
@@ -81,28 +83,39 @@ function KanbanPage() {
     if (!e.over) return;
     const overId = String(e.over.id);
     const taskId = String(e.active.id);
-    if (COLUMNS.some(c => c.id === overId)) {
+    if (columns.some(c => c.id === overId)) {
       tasksStore.moveTask(taskId, overId);
     }
   }
 
   return (
     <AppShell title="Kanban" subtitle="Arraste tarefas entre colunas" actions={
-      <div className="hidden md:flex items-center gap-2">
+      <div className="flex items-center gap-2">
         <Select value={projectFilter} onValueChange={setProjectFilter}>
-          <SelectTrigger className="w-56 h-9"><Filter className="h-3.5 w-3.5 mr-1" /><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-44 sm:w-56 h-9"><Filter className="h-3.5 w-3.5 mr-1" /><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos os projetos</SelectItem>
             {projects.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
           </SelectContent>
         </Select>
+        <Button asChild size="sm" variant="outline">
+          <Link to="/configuracoes">
+            <Settings2 className="h-4 w-4 mr-1.5" />
+            Gerenciar colunas
+          </Link>
+        </Button>
       </div>
     }>
       <div className="p-4 md:p-6 overflow-x-auto">
         <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
           <div className="flex gap-4 min-w-max pb-4">
-            {COLUMNS.map(c => <Column key={c.id} id={c.id} title={c.title} tasks={byCol[c.id]} onOpen={setOpenTask} onCreate={setCreateCol} />)}
-            <button className="w-72 shrink-0 rounded-xl border-2 border-dashed border-border text-sm text-muted-foreground hover:border-primary hover:text-primary transition-colors h-12 flex items-center justify-center gap-2"><Plus className="h-4 w-4" /> Adicionar coluna</button>
+            {columns.map(c => <Column key={c.id} id={c.id} title={c.title} tasks={byCol[c.id] ?? []} onOpen={setOpenTask} onCreate={setCreateCol} />)}
+            <Link
+              to="/configuracoes"
+              className="w-72 shrink-0 rounded-xl border-2 border-dashed border-border text-sm text-muted-foreground hover:border-primary hover:text-primary transition-colors h-12 flex items-center justify-center gap-2"
+            >
+              <Plus className="h-4 w-4" /> Gerenciar colunas
+            </Link>
           </div>
           <DragOverlay>{activeTask ? <div className="rotate-2"><TaskCard task={activeTask} /></div> : null}</DragOverlay>
         </DndContext>

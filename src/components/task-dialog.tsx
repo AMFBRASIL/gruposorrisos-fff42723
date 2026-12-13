@@ -1,6 +1,7 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
-import { type Task, type ChecklistItem, getUser, getProject, priorityMeta, COLUMNS, daysUntil } from "@/lib/mock-data";
+import { type Task, type ChecklistItem, getUser, getProject, priorityMeta, daysUntil } from "@/lib/mock-data";
+import { useKanbanColumns } from "@/lib/settings";
 import { tasksStore, useTasks, useActiveTimer, timerStore, useUserProfiles } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { UserAvatar, PriorityBadge } from "@/components/task-card";
@@ -101,6 +102,7 @@ export function TaskDialog({ task: taskProp, onClose }: { task: Task | null; onC
   const [starred, setStarred] = useState(false);
   const [confirmItem, setConfirmItem] = useState<ChecklistItem | null>(null);
   const [confirmNote, setConfirmNote] = useState("");
+  const columns = useKanbanColumns();
 
   useEffect(() => {
     if (task) {
@@ -119,7 +121,7 @@ export function TaskDialog({ task: taskProp, onClose }: { task: Task | null; onC
   const assignee = getUser(task.assigneeId);
   const done = task.checklist.filter(c => c.done).length;
   const pct = task.checklist.length ? Math.round((done / task.checklist.length) * 100) : 0;
-  const col = COLUMNS.find(c => c.id === task.status);
+  const col = columns.find(c => c.id === task.status);
   const hoursPct = task.estimatedHours ? Math.min(100, (task.loggedHours / task.estimatedHours) * 100) : 0;
   const isOverdue = !task.completedAt && daysUntil(task.dueDate) < 0;
 
@@ -243,7 +245,7 @@ export function TaskDialog({ task: taskProp, onClose }: { task: Task | null; onC
                       <span className="h-1.5 w-1.5 rounded-full bg-primary" />
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent>{COLUMNS.map(c => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}</SelectContent>
+                    <SelectContent>{columns.map(c => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}</SelectContent>
                   </Select>
                   <PriorityBadge p={task.priority} />
                   <span className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full ${isOverdue ? "bg-destructive/15 text-destructive" : "bg-muted"}`}>
