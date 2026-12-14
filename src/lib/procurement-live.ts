@@ -155,10 +155,10 @@ export const addQuote = (id: string, materialId: string, quote: Quote) => attemp
 export const approvePo = (id: string, mode: "cost" | "balanced" = "cost") => attempt(`/api/procurement/purchases/${id}/approve`, { mode });
 export const sendPo = (id: string) => attempt(`/api/procurement/purchases/${id}/send`, {});
 export const receivePo = (id: string, qty: Record<string, number>, details?: { damaged: Record<string, number>; prices: Record<string, number>; notes: string }) => attempt(`/api/procurement/purchases/${id}/receive`, { qty, damaged: details?.damaged ?? {}, prices: details?.prices ?? {}, notes: details?.notes ?? "" });
-export async function saveSupplierRequest(input: { branchId: string; supplierId: string; desiredDate: string; priority: string; notes: string; file?: string; items: ImportItem[] }, sendNow: boolean) {
+export async function saveSupplierRequest(input: { id?: string; branchId: string; supplierId: string; desiredDate: string; priority: string; notes: string; file?: string; items: ImportItem[] }, sendNow: boolean) {
   try {
     const data = await send("/api/procurement/requests", { ...input, send: sendNow });
-    const request = data.requests[0];
+    const request = (input.id ? data.requests.find((item) => item.id === input.id) : undefined) ?? data.requests[0];
     if (request) emitProcurement("/api/procurement/requests", request.number, request.id);
     return { request };
   } catch (error) { return { error: failure(error) }; }

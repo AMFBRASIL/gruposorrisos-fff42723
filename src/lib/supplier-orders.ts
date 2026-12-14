@@ -28,7 +28,17 @@ export function saveSupplierRequest(input: z.input<typeof schema>, send: boolean
   if (!can(currentUser(), getErp().roles, 'pedidos.criar', d.branchId) && !can(currentUser(), getErp().roles, 'compras.gerenciar', d.branchId)) return { error: 'Sem permissão nesta filial' };
   if (!getPurchasing().sup.some(s => s.id === d.supplierId) || !getErp().branches.some(b => b.id === d.branchId && b.active)) return { error: 'Filial ou fornecedor inválido' };
   if (new Set(d.items.map(i => i.materialId)).size !== d.items.length || d.items.some(i => !materials.some(m => m.id === i.materialId))) return { error: 'Materiais inválidos ou duplicados' };
-  const request: SupplierRequest = { ...d, id: crypto.randomUUID(), number: `FOR-${String(1001 + requests.length)}`, createdAt: new Date().toISOString(), status: send ? 'aguardando' : 'rascunho', workflow: snapshotWorkflow('supplier', new Date().toISOString(), { value: d.items.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? materials.find(m => m.id === i.materialId)?.cost ?? 0), 0), branchId: d.branchId, categories: d.items.flatMap(i => { const m = materials.find(m => m.id === i.materialId); return m ? [m.category] : []; }) }), events: [event(send ? 'Pedido criado e enviado ao fornecedor' : 'Rascunho criado')], versions: [] };
+  const context = { value: d.items.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? materials.find(m => m.id === i.materialId)?.cost ?? 0), 0), branchId: d.branchId, categories: d.items.flatMap(i => { const m = materials.find(m => m.id === i.materialId); return m ? [m.category] : []; }) };
+  const request: SupplierRequest = {
+    ...d,
+    id: crypto.randomUUID(),
+    number: `FOR-${String(1001 + requests.length)}`,
+    createdAt: new Date().toISOString(),
+    status: send ? 'aguardando' : 'rascunho',
+    workflow: send ? snapshotWorkflow('supplier', new Date().toISOString(), context) : undefined,
+    events: [event(send ? 'Pedido criado e enviado ao fornecedor' : 'Rascunho criado')],
+    versions: [],
+  };
   requests = [request, ...requests]; emit(); return { request };
 }
 export function respondSupplierRequest(id: string, items: ImportItem[], file?: string) {
@@ -53,6 +63,11 @@ export function supplierAction(id: string, action: 'send' | 'correction' | 'appr
   if (!(action === 'approve' && r.workflow) && !can(currentUser(), getErp().roles, 'compras.gerenciar', r.branchId)) return 'Sem permissão para gerenciar compra';
   if (action === 'send' && r.status !== 'rascunho') return 'Somente rascunhos podem ser enviados';
   if (action !== 'send' && r.status !== 'resposta') return 'Confira uma resposta antes de prosseguir';
+  if (action === 'send') {
+    const context = { value: r.items.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? materials.find(m => m.id === i.materialId)?.cost ?? 0), 0), branchId: r.branchId, categories: r.items.flatMap(i => { const m = materials.find(m => m.id === i.materialId); return m ? [m.category] : []; }) };
+    requests = requests.map(x => x.id === id ? { ...x, status: 'aguardando', workflow: snapshotWorkflow('supplier', new Date().toISOString(), context), events: [...(x.events ?? []), event('Pedido enviado ao fornecedor', note)] } : x);
+    emit(); return null;
+  }
   if (action === 'approve') {
     const latest = r.versions.at(-1); if (!latest) return 'Sem preços confirmados';
     let workflow = r.workflow;
@@ -68,7 +83,7 @@ export function supplierAction(id: string, action: 'send' | 'correction' | 'appr
     const error = createRequisition(r.branchId, r.items.map(i => ({ materialId: i.materialId, qty: i.requested })), { supplierId: r.supplierId, prices: Object.fromEntries(latest.items.map(i => [i.materialId, i.unitPrice ?? 0])) });
     if (error) return error;
     requests = requests.map(x => x.id === id ? { ...x, workflow, status: 'aprovado', purchaseId: getPurchasing().pos[0]?.id, events: [...(x.events ?? []), event('Compra aprovada', note)] } : x);
-  } else requests = requests.map(x => x.id === id ? { ...x, status: action === 'send' ? 'aguardando' : 'correcao', events: [...(x.events ?? []), event(action === 'send' ? 'Pedido enviado ao fornecedor' : 'Correção solicitada', note)] } : x);
+  } else requests = requests.map(x => x.id === id ? { ...x, status: 'correcao', events: [...(x.events ?? []), event('Correção solicitada', note)] } : x);
   emit(); return null;
 }
 export const supplierStatus = { rascunho: 'Rascunho', aguardando: 'Aguardando preços', resposta: 'Em conferência', aprovado: 'Compra aprovada', correcao: 'Correção solicitada' };

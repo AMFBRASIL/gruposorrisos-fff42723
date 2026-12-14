@@ -191,7 +191,7 @@ export class ProcurementRepository {
         priority: text(row.priority), createdAt: stamp(row.created_at), desiredDate: day(row.desired_date), notes: text(row.notes), status: text(row.status),
         items: (orderItemMap.get(text(row.id)) ?? []).map((item) => ({ materialId: text(item.material_id), requested: num(item.requested_qty), approved: num(item.approved_qty), picked: num(item.picked_qty), shipped: num(item.shipped_qty), received: num(item.received_qty), note: item.note ? text(item.note) : undefined })),
         events: (eventMap.get(`material_order:${text(row.id)}`) ?? []).map((event) => ({ ...event, userId: event.userId })),
-        workflow: metaMap.get(`order:${text(row.id)}`) ?? undefined,
+        workflow: text(row.status) === "rascunho" ? undefined : (metaMap.get(`order:${text(row.id)}`) ?? undefined),
       })),
       suppliers: suppliers[0].map((row) => {
         const portal = portalMap.get(text(row.id));
@@ -223,7 +223,7 @@ export class ProcurementRepository {
           at: stamp(response.created_at), user: userName.get(text(response.responded_by)) ?? "Usuário", file: response.file_name ? text(response.file_name) : undefined, notes: response.notes ? text(response.notes) : undefined,
           items: (responseItemMap.get(text(response.id)) ?? []).map((item) => ({ materialId: text(item.material_id), requested: num(item.offered_qty), unitPrice: num(item.unit_price), supplierCode: item.supplier_code ? text(item.supplier_code) : undefined })),
         })),
-        workflow: metaMap.get(`request:${text(row.id)}`) ?? undefined,
+        workflow: text(row.status) === "rascunho" ? undefined : (metaMap.get(`request:${text(row.id)}`) ?? undefined),
         events: eventMap.get(`supplier_request:${text(row.id)}`) ?? [],
       })),
       budgets: budgets[0].map((row) => ({ branchId: text(row.branch_id), period: text(row.period), limit: num(row.limit_value), block: Boolean(row.block_on_exceed) })),
@@ -393,18 +393,38 @@ export class ProcurementRepository {
     });
   }
 
-  async saveRequest(userId: string, input: { branchId: string; supplierId: string; desiredDate: string; priority: string; notes: string; file?: string; items: { materialId: string; requested: number; unitPrice?: number; supplierCode?: string }[] }, send: boolean) {
+  async saveRequest(userId: string, input: { id?: string; branchId: string; supplierId: string; desiredDate: string; priority: string; notes: string; file?: string; items: { materialId: string; requested: number; unitPrice?: number; supplierCode?: string }[] }, send: boolean) {
     return transaction(this.pool, async (conn) => {
       await this.assertBranch(conn, input.branchId);
       const materials = await this.materials(conn, input.items.map((item) => item.materialId));
       const supplierId = plainId(input.supplierId, "s");
-      const [created] = await conn.query<ResultSetHeader>("INSERT INTO supplier_requests (number, branch_id, supplier_id, requester_id, priority, status, desired_date, notes, published_at) VALUES ('T', ?, ?, ?, ?, ?, ?, ?, IF(? = 1, UTC_TIMESTAMP(), NULL))", [input.branchId, supplierId, userId, input.priority, send ? "aguardando" : "rascunho", input.desiredDate, input.notes || null, send ? 1 : 0]);
-      const id = String(created.insertId);
-      await conn.query("UPDATE supplier_requests SET number = ? WHERE id = ?", [`FOR-${id.padStart(6, "0")}`, id]);
-      for (const item of input.items) await conn.query("INSERT INTO supplier_request_items (request_id, material_id, requested_qty, reference_price, supplier_code) VALUES (?, ?, ?, ?, ?)", [id, item.materialId, item.requested, item.unitPrice ?? null, item.supplierCode || null]);
       const value = input.items.reduce((sum, item) => sum + item.requested * (item.unitPrice ?? materials.get(item.materialId)?.cost ?? 0), 0);
-      await this.workflowFor(conn, "request", id, "supplier", { value, branchId: input.branchId, categories: [...new Set([...materials.values()].map((item) => item.category))] });
-      await this.event(conn, "supplier_request", Number(id), send ? "Pedido criado e enviado ao fornecedor" : "Rascunho criado", null, send ? "aguardando" : "rascunho", null, userId);
+      const context = { value, branchId: input.branchId, categories: [...new Set([...materials.values()].map((item) => item.category))] };
+      let id = input.id ? plainId(input.id, "r") : "";
+      if (id) {
+        const [current] = await conn.query<RowDataPacket[]>("SELECT status FROM supplier_requests WHERE id = ?", [id]);
+        if (!current[0] || !["rascunho", "correcao"].includes(text(current[0].status))) throw new ProcurementError("VALIDATION", "Somente rascunhos ou correções podem ser editados.");
+        await conn.query("UPDATE supplier_requests SET branch_id = ?, supplier_id = ?, priority = ?, desired_date = ?, notes = ?, status = ?, published_at = IF(? = 1, UTC_TIMESTAMP(), published_at) WHERE id = ?", [input.branchId, supplierId, input.priority, input.desiredDate, input.notes || null, send ? "aguardando" : "rascunho", send ? 1 : 0, id]);
+        // Respostas referenciam os itens; limpar antes de recriar a lista do rascunho
+        await conn.query(
+          `DELETE ri FROM supplier_response_items ri
+           INNER JOIN supplier_request_items sri ON sri.id = ri.request_item_id
+           WHERE sri.request_id = ?`,
+          [id],
+        );
+        await conn.query("DELETE FROM supplier_responses WHERE request_id = ?", [id]);
+        await conn.query("DELETE FROM supplier_request_items WHERE request_id = ?", [id]);
+        await this.persistWorkflow(conn, "request", id, null);
+      } else {
+        const [created] = await conn.query<ResultSetHeader>("INSERT INTO supplier_requests (number, branch_id, supplier_id, requester_id, priority, status, desired_date, notes, published_at) VALUES ('T', ?, ?, ?, ?, ?, ?, ?, IF(? = 1, UTC_TIMESTAMP(), NULL))", [input.branchId, supplierId, userId, input.priority, send ? "aguardando" : "rascunho", input.desiredDate, input.notes || null, send ? 1 : 0]);
+        id = String(created.insertId);
+        await conn.query("UPDATE supplier_requests SET number = ? WHERE id = ?", [`FOR-${id.padStart(6, "0")}`, id]);
+        await this.event(conn, "supplier_request", Number(id), send ? "Pedido criado e enviado ao fornecedor" : "Rascunho criado", null, send ? "aguardando" : "rascunho", null, userId);
+      }
+      for (const item of input.items) await conn.query("INSERT INTO supplier_request_items (request_id, material_id, requested_qty, reference_price, supplier_code) VALUES (?, ?, ?, ?, ?)", [id, item.materialId, item.requested, item.unitPrice ?? null, item.supplierCode || null]);
+      // Fluxo só inicia ao enviar — rascunho permanece fora de etapas
+      if (send) await this.workflowFor(conn, "request", id, "supplier", context);
+      else if (input.id) await this.event(conn, "supplier_request", Number(id), "Rascunho atualizado", "rascunho", "rascunho", null, userId);
       return keyOf("r", id);
     });
   }
@@ -441,11 +461,25 @@ export class ProcurementRepository {
       if (action === "advance") {
         const moved = this.moveSituation(await this.readWorkflow(conn, "request", id), userId, note);
         await this.persistWorkflow(conn, "request", id, moved.workflow);
-        await this.event(conn, "supplier_request", Number(id), `Situação atualizada para ${moved.name}`, status, status, note || null, userId);
+        const finished = (moved.workflow.situation ?? 0) >= moved.workflow.steps.length;
+        // Ao concluir todas as etapas, fecha o status operacional (evita ficar preso em "correção")
+        if (finished && ["correcao", "resposta", "aguardando"].includes(status)) {
+          await conn.query("UPDATE supplier_requests SET status = 'aprovado' WHERE id = ?", [id]);
+          await this.event(conn, "supplier_request", Number(id), `Situação atualizada para ${moved.name}`, status, "aprovado", note || null, userId);
+        } else {
+          await this.event(conn, "supplier_request", Number(id), `Situação atualizada para ${moved.name}`, status, status, note || null, userId);
+        }
         return this.stageNotice(conn, "request", id, userId, moved, note);
       }
       if (action === "send" && status !== "rascunho") throw new ProcurementError("VALIDATION", "Somente rascunhos podem ser enviados.");
       if (action !== "send" && status !== "resposta") throw new ProcurementError("VALIDATION", "Confira uma resposta antes de prosseguir.");
+      if (action === "send") {
+        const [lines] = await conn.query<RowDataPacket[]>("SELECT material_id, requested_qty, reference_price FROM supplier_request_items WHERE request_id = ?", [id]);
+        if (!lines.length) throw new ProcurementError("VALIDATION", "Inclua materiais antes de enviar o rascunho.");
+        const materials = await this.materials(conn, lines.map((line) => text(line.material_id)));
+        const value = lines.reduce((sum, line) => sum + num(line.requested_qty) * (num(line.reference_price) || materials.get(text(line.material_id))?.cost || 0), 0);
+        await this.workflowFor(conn, "request", id, "supplier", { value, branchId: text(request[0].branch_id), categories: [...new Set([...materials.values()].map((item) => item.category))] });
+      }
       if (action === "approve") {
         const workflow = await this.readWorkflow(conn, "request", id);
         if (workflow && workflow.index < workflow.steps.length) {
@@ -507,7 +541,8 @@ export class ProcurementRepository {
         await this.event(conn, "material_order", Number(id), "Pedido criado", null, "rascunho", null, userId);
       }
       for (const item of input.items) await conn.query("INSERT INTO material_order_items (order_id, material_id, requested_qty, unit_cost) VALUES (?, ?, ?, ?)", [id, item.materialId, item.requested, materials.get(item.materialId)?.cost ?? 0]);
-      if (!input.id) await this.workflowFor(conn, "order", id, "cd", { value, branchId: input.branchId, categories: [...new Set([...materials.values()].map((item) => item.category))] });
+      // Rascunho não entra em fluxo; workflow é criado no envio
+      if (input.id) await this.persistWorkflow(conn, "order", id, null);
       return keyOf("o", id);
     });
   }
@@ -533,6 +568,9 @@ export class ProcurementRepository {
       }
       if (action === "submit") {
         if (!["rascunho", "correcao"].includes(status)) throw new ProcurementError("VALIDATION", "Só é possível enviar rascunhos ou pedidos em correção.");
+        const value = items.reduce((sum, item) => sum + num(item.requested_qty) * num(item.unit_cost), 0);
+        const materials = await this.materials(conn, items.map((item) => text(item.material_id)));
+        await this.workflowFor(conn, "order", id, "cd", { value, branchId: text(order.branch_id), categories: [...new Set([...materials.values()].map((item) => item.category))] });
         await conn.query("UPDATE material_orders SET status = 'enviado', submitted_at = UTC_TIMESTAMP() WHERE id = ?", [id]);
         await this.event(conn, "material_order", Number(id), "Pedido enviado", status, "enviado", null, userId);
       } else if (action === "approve") {

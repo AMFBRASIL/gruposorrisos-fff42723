@@ -192,42 +192,83 @@ export function OrderLines({ lines, operational = false, control }: { lines: Ord
     { key: 'note', label: 'Observação' },
   ];
   const total = rows.reduce((sum, line) => sum + line.qty * line.price, 0);
+  const colSpan = columns.length + (control ? 1 : 0);
   return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-semibold">Itens do pedido</h3>
-        <div className="relative w-full sm:w-72"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input aria-label="Filtrar itens" className="pl-9" placeholder="Código, nome ou observação" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+    <section className="flex h-full min-h-0 flex-1 flex-col gap-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="font-semibold">Itens do pedido</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {rows.length} de {lines.length} itens · use a barra à direita para rolar
+          </p>
+        </div>
+        <div className="relative w-full sm:w-72">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input aria-label="Filtrar itens" className="pl-9" placeholder="Código, nome ou observação" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
       </div>
-      <p className="text-xs text-muted-foreground">{rows.length} de {lines.length} itens. Clique no título da coluna para ordenar.</p>
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full min-w-[760px] text-sm">
-          <thead className="bg-muted/50 text-xs text-muted-foreground">
-            <tr>
-              {columns.map((column) => (
-                <th key={column.key} className={`px-3 py-2 font-medium ${column.align ?? 'text-left'}`}>
-                  <button type="button" className="inline-flex items-center gap-1" onClick={() => toggle(column.key)}>{column.label}{sort.key === column.key && (sort.dir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}</button>
-                </th>
-              ))}
-              {control && <th className="px-3 py-2 text-left font-medium">Agora</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((line) => (
-              <tr key={line.id} className="border-t border-border">
-                <td className="px-3 py-2"><div className="font-medium">{line.name}</div><div className="text-xs text-muted-foreground">{line.code}</div></td>
-                <td className="px-3 py-2 text-right">{line.qty} {line.unit}</td>
-                <td className="px-3 py-2 text-right">{line.available}</td>
-                {operational && <><td className="px-3 py-2 text-right">{line.approved ?? 0}</td><td className="px-3 py-2 text-right">{line.picked ?? 0}</td><td className="px-3 py-2 text-right">{line.shipped ?? 0}</td><td className="px-3 py-2 text-right">{line.received ?? 0}</td></>}
-                <td className="px-3 py-2 text-right">{brl(line.price)}</td>
-                <td className="px-3 py-2 text-right font-medium">{brl(line.qty * line.price)}</td>
-                <td className="px-3 py-2 text-muted-foreground">{line.note || 'Sem observação'}</td>
-                {control && <td className="px-3 py-2">{control(line)}</td>}
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card">
+        <div className="scrollbar-visible min-h-0 flex-1 overflow-x-auto overflow-y-scroll">
+          <table className="w-full min-w-[760px] border-separate border-spacing-0 text-sm">
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-muted text-xs text-muted-foreground">
+                {columns.map((column) => (
+                  <th key={column.key} className={`border-b border-border px-3 py-2.5 font-medium ${column.align ?? "text-left"}`}>
+                    <button type="button" className="inline-flex items-center gap-1" onClick={() => toggle(column.key)}>
+                      {column.label}
+                      {sort.key === column.key && (sort.dir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
+                    </button>
+                  </th>
+                ))}
+                {control && <th className="border-b border-border px-3 py-2.5 text-left font-medium">Agora</th>}
               </tr>
-            ))}
-            {!rows.length && <tr><td colSpan={columns.length + (control ? 1 : 0)} className="px-3 py-8 text-center text-muted-foreground">Nenhum item encontrado.</td></tr>}
-          </tbody>
-          {!!rows.length && <tfoot><tr className="border-t border-border"><td colSpan={columns.length - 3} /><td className="px-3 py-2 text-right text-xs text-muted-foreground">Total</td><td className="px-3 py-2 text-right font-semibold text-emerald-600">{brl(total)}</td><td colSpan={control ? 2 : 1} /></tr></tfoot>}
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((line) => (
+                <tr key={line.id} className="hover:bg-muted/30">
+                  <td className="border-b border-border px-3 py-2">
+                    <div className="font-medium">{line.name}</div>
+                    <div className="text-xs text-muted-foreground">{line.code}</div>
+                  </td>
+                  <td className="border-b border-border px-3 py-2 text-right">
+                    {line.qty} {line.unit}
+                  </td>
+                  <td className="border-b border-border px-3 py-2 text-right">{line.available}</td>
+                  {operational && (
+                    <>
+                      <td className="border-b border-border px-3 py-2 text-right">{line.approved ?? 0}</td>
+                      <td className="border-b border-border px-3 py-2 text-right">{line.picked ?? 0}</td>
+                      <td className="border-b border-border px-3 py-2 text-right">{line.shipped ?? 0}</td>
+                      <td className="border-b border-border px-3 py-2 text-right">{line.received ?? 0}</td>
+                    </>
+                  )}
+                  <td className="border-b border-border px-3 py-2 text-right">{brl(line.price)}</td>
+                  <td className="border-b border-border px-3 py-2 text-right font-medium">{brl(line.qty * line.price)}</td>
+                  <td className="border-b border-border px-3 py-2 text-muted-foreground">{line.note || "Sem observação"}</td>
+                  {control && <td className="border-b border-border px-3 py-2">{control(line)}</td>}
+                </tr>
+              ))}
+              {!rows.length && (
+                <tr>
+                  <td colSpan={colSpan} className="px-3 py-8 text-center text-muted-foreground">
+                    Nenhum item encontrado.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {!!rows.length && (
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-muted/40 px-3 py-2.5">
+            <span className="text-xs text-muted-foreground">{rows.length} ite{rows.length === 1 ? "m" : "ns"} na lista</span>
+            <div className="text-sm">
+              <span className="text-xs text-muted-foreground mr-2">Total</span>
+              <span className="font-semibold text-emerald-600">{brl(total)}</span>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

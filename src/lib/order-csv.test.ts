@@ -23,7 +23,21 @@ describe('CSV de pedidos', () => {
   it('limita arquivos a 2000 linhas', () => { expect(() => parseCsv('codigo;quantidade\n' + 'x;1\n'.repeat(2001), 10000)).toThrow('2.000'); });
   it('não concilia nomes ambíguos automaticamente', () => {
     const p = parseCsv('material;quantidade\nResina composta A2;1', 60);
-    expect(reconcileCsv(p.data, p.mapping, [...materials, { ...materials[0], id: 'other' }])[0]?.error).toBe('Correspondência ambígua');
+    const row = reconcileCsv(p.data, p.mapping, [...materials, { ...materials[0], id: 'other' }])[0];
+    expect(row?.error).toContain('Correspondência ambígua');
+    expect(row?.materialId).toBe('');
+  });
+  it('localiza pelo nome exato quando não há código', () => {
+    const p = parseCsv('material;quantidade\nResina composta A2;5', 60);
+    expect(reconcileCsv(p.data, p.mapping, materials)[0]).toMatchObject({ materialId: 'm1', qty: 5, error: '' });
+  });
+  it('permite vincular manualmente quando não encontra na base', () => {
+    const p = parseCsv('material;quantidade\nProduto Inventado XYZ;3', 80);
+    const pending = reconcileCsv(p.data, p.mapping, materials)[0];
+    expect(pending?.materialId).toBe('');
+    expect(pending?.error).toContain('vincule');
+    const linked = reconcileCsv(p.data, p.mapping, materials, {}, { 0: 'm2' })[0];
+    expect(linked).toMatchObject({ materialId: 'm2', qty: 3, error: '' });
   });
   it('bloqueia unidades incompatíveis', () => { const p = parseCsv('codigo;unidade;quantidade\nMAT-0001;caixa;1', 60); expect(reconcileCsv(p.data, p.mapping, materials)[0]?.error).toBe('Unidade incompatível'); });
   it('sinaliza duplicidades', () => { const p = parseCsv('codigo;quantidade\nMAT-0001;1\nMAT-0001;2', 70); expect(reconcileCsv(p.data, p.mapping, materials)[1]?.error).toBe('Material duplicado'); });

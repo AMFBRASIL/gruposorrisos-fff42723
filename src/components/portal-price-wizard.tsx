@@ -75,6 +75,8 @@ export function PortalPriceWizard({
   );
   const [file, setFile] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [csvApplied, setCsvApplied] = useState(0);
+  const [showCsvImporter, setShowCsvImporter] = useState(true);
 
   const authorName = request.payload.supplierName || "Fornecedor";
 
@@ -140,6 +142,43 @@ export function PortalPriceWizard({
   const filledCount = items.filter(
     (i) => i.unitPrice !== undefined && Number.isFinite(i.unitPrice) && i.unitPrice >= 0,
   ).length;
+  const missingItems = items.filter(
+    (i) => i.unitPrice === undefined || !Number.isFinite(i.unitPrice) || i.unitPrice < 0,
+  );
+
+  function applyCsvPrices(data: ImportItem[], filename: string) {
+    const byId = new Map(
+      data
+        .filter((row) => row.materialId && row.unitPrice !== undefined && Number.isFinite(row.unitPrice) && row.unitPrice >= 0)
+        .map((row) => [row.materialId, row]),
+    );
+    const next = items.map((item) => {
+      const hit = byId.get(item.materialId);
+      if (!hit) return item;
+      return {
+        ...item,
+        // Mantém a quantidade solicitada pelo pedido; só traz preço/código do CSV
+        unitPrice: hit.unitPrice,
+        supplierCode: hit.supplierCode ?? item.supplierCode,
+      };
+    });
+    const applied = next.filter((item) => byId.has(item.materialId)).length;
+    if (applied === 0) {
+      toast.error("Nenhum preço do CSV bateu com os itens deste pedido. Vincule os produtos e tente de novo.");
+      setShowCsvImporter(true);
+      return;
+    }
+    setItems(next);
+    setFile(filename);
+    setCsvApplied(applied);
+    setShowCsvImporter(false);
+    toast.success(
+      applied === items.length
+        ? `${applied} preços aplicados da planilha. Revise e envie.`
+        : `${applied} preços aplicados. ${items.length - applied} item(ns) ainda precisam de preço manual.`,
+    );
+    setStep(1);
+  }
 
   const grossSubtotal = items.reduce((sum, i) => {
     const ex = extras[i.materialId];
@@ -156,28 +195,42 @@ export function PortalPriceWizard({
 
   const finalTotal = Math.max(0, grossSubtotal - discountAmount);
   const progressPct = Math.round(((step + 1) / steps.length) * 100);
-  const canNext = !busy && (step === 0 || valid);
+  const canNext =
+    !busy &&
+    (step === 0
+      ? mode === "manual" || csvApplied > 0 || filledCount > 0
+      : valid);
 
   const visibleItems = useMemo(() => {
     const needle = itemQuery.trim().toLowerCase();
-    const filtered = items.filter((i) => {
+    const isMissing = (i: ImportItem) => i.unitPrice === undefined || !Number.isFinite(i.unitPrice) || i.unitPrice < 0;
+    let filtered = items.filter((i) => {
       if (!needle) return true;
       const m = request.payload.items.find((x) => x.materialId === i.materialId);
       return `${m?.code ?? ""} ${m?.name ?? ""}`.toLowerCase().includes(needle);
     });
     if (sortBy === "name") {
-      return [...filtered].sort((a, b) => {
+      filtered = [...filtered].sort((a, b) => {
         const ma = request.payload.items.find((x) => x.materialId === a.materialId)?.name ?? "";
         const mb = request.payload.items.find((x) => x.materialId === b.materialId)?.name ?? "";
         return ma.localeCompare(mb);
       });
+    } else if (sortBy === "price_desc") {
+      filtered = [...filtered].sort((a, b) => (b.unitPrice ?? 0) - (a.unitPrice ?? 0));
+    } else if (sortBy === "price_asc") {
+      filtered = [...filtered].sort((a, b) => (a.unitPrice ?? 0) - (b.unitPrice ?? 0));
+    } else if (mode === "csv" && !needle) {
+      // Após CSV, prioriza itens ainda sem preço
+      filtered = [...filtered].sort((a, b) => Number(isMissing(b)) - Number(isMissing(a)));
     }
-    if (sortBy === "price_desc") return [...filtered].sort((a, b) => (b.unitPrice ?? 0) - (a.unitPrice ?? 0));
-    if (sortBy === "price_asc") return [...filtered].sort((a, b) => (a.unitPrice ?? 0) - (b.unitPrice ?? 0));
     return filtered;
-  }, [items, itemQuery, sortBy, request.payload.items]);
+  }, [items, itemQuery, sortBy, request.payload.items, mode]);
 
   function goNext() {
+    if (step === 0 && mode === "csv" && csvApplied === 0 && filledCount === 0) {
+      toast.error("Aplique a planilha CSV para carregar os preços, ou escolha preenchimento manual.");
+      return;
+    }
     if (!canNext) {
       const err = validatePortalPrices(request, items);
       toast.error(err || "Preencha o preço unitário de todos os itens.");
@@ -375,7 +428,10 @@ export function PortalPriceWizard({
                   <div className="grid sm:grid-cols-2 gap-3">
                     <button
                       type="button"
-                      onClick={() => setMode("manual")}
+                      onClick={() => {
+                        setMode("manual");
+                        setShowCsvImporter(false);
+                      }}
                       className={`text-left rounded-xl border p-4 transition-all flex items-start gap-3 ${
                         mode === "manual"
                           ? "border-primary bg-primary/5 ring-1 ring-primary/30 shadow-sm"
@@ -400,7 +456,10 @@ export function PortalPriceWizard({
 
                     <button
                       type="button"
-                      onClick={() => setMode("csv")}
+                      onClick={() => {
+                        setMode("csv");
+                        setShowCsvImporter(true);
+                      }}
                       className={`text-left rounded-xl border p-4 transition-all flex items-start gap-3 ${
                         mode === "csv"
                           ? "border-primary bg-primary/5 ring-1 ring-primary/30 shadow-sm"
@@ -465,23 +524,56 @@ export function PortalPriceWizard({
                       {request.payload.notes || "Sem observações adicionais do setor de Compras."}
                     </p>
                   </div>
+
+                  {mode === "csv" && (
+                    <div className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+                      <div>
+                        <h4 className="text-sm font-semibold">Importar planilha de preços</h4>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Conciliamos automaticamente por código, SKU, código de barras ou nome. Os preços entram direto nos itens do pedido — sem preencher linha a linha.
+                        </p>
+                      </div>
+                      <OrderCsvImport
+                        catalog={catalog}
+                        allowPartial
+                        confirmLabel="Aplicar preços ao pedido"
+                        onConfirm={(data, filename) => applyCsvPrices(data, filename)}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
               {step === 1 && (
                 <div className="space-y-5">
-                  {mode === "csv" && (
-                    <OrderCsvImport
-                      catalog={catalog}
-                      onConfirm={(data, filename) => {
-                        const error = validatePortalPrices(request, data);
-                        if (error) return toast.error(error);
-                        setItems(data);
-                        setFile(filename);
-                        setMode("manual");
-                        toast.success("Preços conciliados com sucesso.");
-                      }}
-                    />
+                  {mode === "csv" && csvApplied > 0 && (
+                    <div className="rounded-xl border border-success/30 bg-success/5 p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-sm">
+                        <div className="font-semibold text-success">
+                          {csvApplied} preço{csvApplied === 1 ? "" : "s"} importado{csvApplied === 1 ? "" : "s"}
+                          {file ? ` de ${file}` : ""}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-0.5">
+                          {missingItems.length === 0
+                            ? "Todos os itens do pedido já têm preço. Ajuste só se precisar e avance."
+                            : `${missingItems.length} item(ns) sem preço — complete abaixo ou reimporte a planilha.`}
+                        </div>
+                      </div>
+                      <Button type="button" variant="outline" size="sm" onClick={() => setShowCsvImporter((v) => !v)}>
+                        {showCsvImporter ? "Ocultar CSV" : "Reimportar CSV"}
+                      </Button>
+                    </div>
+                  )}
+
+                  {mode === "csv" && showCsvImporter && (
+                    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+                      <OrderCsvImport
+                        catalog={catalog}
+                        allowPartial
+                        confirmLabel="Aplicar preços ao pedido"
+                        onConfirm={(data, filename) => applyCsvPrices(data, filename)}
+                      />
+                    </div>
                   )}
 
                   {/* Filter & sort bar */}
@@ -521,6 +613,12 @@ export function PortalPriceWizard({
                     )}
                   </div>
 
+                  {mode === "csv" && missingItems.length > 0 && !itemQuery && (
+                    <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+                      Exibindo primeiro os {missingItems.length} itens ainda sem preço. Os demais já vieram da planilha.
+                    </div>
+                  )}
+
                   {/* Items list with legacy fields */}
                   <div className="space-y-3">
                     {visibleItems.map((i) => {
@@ -528,9 +626,15 @@ export function PortalPriceWizard({
                       const ex = extras[i.materialId] ?? { availableQty: i.requested, available: "sim", itemNote: "" };
                       const effectiveQty = ex.available === "nao" ? 0 : ex.availableQty;
                       const subtotal = effectiveQty * (i.unitPrice ?? 0);
+                      const priced = i.unitPrice !== undefined && Number.isFinite(i.unitPrice) && i.unitPrice >= 0;
 
                       return (
-                        <div key={i.materialId} className="rounded-xl border border-border bg-card p-4 space-y-3">
+                        <div
+                          key={i.materialId}
+                          className={`rounded-xl border bg-card p-4 space-y-3 ${
+                            priced ? "border-border" : "border-amber-500/40 bg-amber-500/5"
+                          }`}
+                        >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="text-sm font-semibold">{m?.name}</div>

@@ -25,7 +25,7 @@ import { getMaterial, brl, useStock } from "@/lib/stock-live";
 import { stageCursor, stepColor } from "@/lib/order-workflow";
 import {
   Plus, Search, ClipboardList, Hourglass, PackageOpen, Truck, CheckCircle2,
-  AlertOctagon, Gauge, Wallet, Siren, ArrowRight, Building2, Warehouse,
+  AlertOctagon, Gauge, Wallet, Siren, ArrowRight, Building2, Warehouse, FilePenLine,
 } from "lucide-react";
 
 export const Route = createFileRoute("/pedidos")({
@@ -66,6 +66,7 @@ const supplierTone: Record<string, string> = {
 
 const STATUS_FILTERS: Array<{ id: string; label: string }> = [
   { id: "todos", label: "Todos" },
+  { id: "rascunho", label: "Rascunhos" },
   { id: "enviado", label: "Aguardando" },
   { id: "aprovado", label: "Aprovado" },
   { id: "separacao", label: "Separação" },
@@ -102,6 +103,7 @@ function PedidosPage() {
   const [prio, setPrio] = useState("todas");
   const [newOpen, setNewOpen] = useState(false);
   const [editing, setEditing] = useState<Order | undefined>();
+  const [editingRequest, setEditingRequest] = useState<SupplierRequest | undefined>();
   const [openId, setOpenId] = useState<string | null>(null);
   const [supplierOpen, setSupplierOpen] = useState<string | null>(null);
 
@@ -112,11 +114,29 @@ function PedidosPage() {
 
   const late = scopedOrders.filter(isLate);
   const urgent = scopedOrders.filter((o) => o.priority === "urgente" && !["concluido", "cancelado", "rejeitado"].includes(o.status));
+  const drafts = scopedOrders.filter((o) => o.status === "rascunho").length
+    + scopedRequests.filter((r) => r.status === "rascunho").length;
   const approved = scopedOrders.reduce((a, o) => a + o.items.reduce((b, i) => b + i.approved, 0), 0);
   const shipped = scopedOrders.reduce((a, o) => a + o.items.reduce((b, i) => b + i.shipped, 0), 0);
   const fillRate = approved ? Math.round((shipped / approved) * 100) : 0;
   const totalValue = scopedOrders.reduce((a, o) => a + orderValue(o), 0)
     + scopedRequests.reduce((a, r) => a + requestValue(r), 0);
+
+  const continueDraft = (order: Order) => {
+    setOpenId(null);
+    setSupplierOpen(null);
+    setEditingRequest(undefined);
+    setEditing(order);
+    setNewOpen(true);
+  };
+
+  const continueSupplierDraft = (request: SupplierRequest) => {
+    setOpenId(null);
+    setSupplierOpen(null);
+    setEditing(undefined);
+    setEditingRequest(request);
+    setNewOpen(true);
+  };
 
   const rows = useMemo(() => {
     const list: ListRow[] = [];
@@ -140,7 +160,9 @@ function PedidosPage() {
           if (prio !== "todas" && o.priority !== prio) return false;
           if (status === "todos") { /* ok */ }
           else if (status === "aguardando") return false;
-          else if (status === "enviado") {
+          else if (status === "rascunho") {
+            if (o.status !== "rascunho") return false;
+          } else if (status === "enviado") {
             if (!["enviado", "correcao"].includes(o.status)) return false;
           } else if (o.status !== status) return false;
           if (!needle) return true;
@@ -149,7 +171,9 @@ function PedidosPage() {
         const r = row.request;
         if (prio !== "todas" && r.priority !== prio) return false;
         if (status === "todos") { /* ok */ }
-        else if (status === "aguardando") {
+        else if (status === "rascunho") {
+          if (r.status !== "rascunho") return false;
+        } else if (status === "aguardando") {
           if (r.status !== "aguardando") return false;
         } else if (status === "enviado") {
           if (!["aguardando", "resposta", "correcao"].includes(r.status)) return false;
@@ -178,6 +202,9 @@ function PedidosPage() {
       <div className="p-4 md:p-8 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <StockStat label="Pedidos" value={scopedOrders.length + scopedRequests.length} icon={ClipboardList} hint={`${scopedOrders.length} CD · ${scopedRequests.length} fornecedor`} />
+          <button type="button" className="text-left" onClick={() => setStatus("rascunho")}>
+            <StockStat label="Rascunhos" value={drafts} icon={FilePenLine} hint="Clique para filtrar · continue depois" />
+          </button>
           <StockStat label="Aguardando aprovação" value={n((o) => o.status === "enviado")} icon={Hourglass} tone="warning" />
           <StockStat label="Em separação" value={n((o) => o.status === "aprovado" || o.status === "separacao")} icon={PackageOpen} tone="info" />
           <StockStat label="Em transporte" value={n((o) => o.status === "transporte")} icon={Truck} tone="info" />
@@ -272,7 +299,7 @@ function PedidosPage() {
                   <Card
                     key={`cd-${o.id}`}
                     className="p-4 border-border/70 hover:border-primary/40 hover:shadow-sm transition-all cursor-pointer"
-                    onClick={() => setOpenId(o.id)}
+                    onClick={() => ((o.status === "rascunho" || o.status === "correcao") && ses.can("pedidos.criar") ? continueDraft(o) : setOpenId(o.id))}
                   >
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
                       <div className="min-w-0 flex-1 space-y-1.5">
@@ -298,7 +325,13 @@ function PedidosPage() {
                           <Badge variant="outline" className={`w-full justify-center py-1.5 ${sit.tone}`}>{sit.label}</Badge>
                           {sit.stage && <div className="mt-1 text-[11px] text-center text-muted-foreground">Etapa: {sit.stage}</div>}
                         </div>
-                        <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setOpenId(o.id); }}>Abrir</Button>
+                        {(o.status === "rascunho" || o.status === "correcao") && ses.can("pedidos.criar") ? (
+                          <Button size="sm" onClick={(e) => { e.stopPropagation(); continueDraft(o); }}>
+                            Continuar
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setOpenId(o.id); }}>Abrir</Button>
+                        )}
                       </div>
                     </div>
                   </Card>
@@ -308,17 +341,19 @@ function PedidosPage() {
               const r = row.request;
               const supplier = sup.find((s) => s.id === r.supplierId)?.name ?? "Fornecedor";
               const place = stageCursor(r.workflow);
-              const stageLabel = place
-                ? place.finished
-                  ? "Finalizado"
-                  : place.current?.name ?? (supplierStatus[r.status as keyof typeof supplierStatus] ?? r.status)
-                : (supplierStatus[r.status as keyof typeof supplierStatus] ?? r.status);
-              const stageHex = place && !place.finished && place.current ? stepColor(place.current, place.currentIndex) : undefined;
+              const flowDone = !!place?.finished || r.status === "aprovado";
+              const isDraft = !flowDone && (r.status === "rascunho" || r.status === "correcao");
+              const stageLabel = flowDone
+                ? "Finalizado"
+                : isDraft
+                  ? (supplierStatus[r.status as keyof typeof supplierStatus] ?? r.status)
+                  : place?.current?.name ?? (supplierStatus[r.status as keyof typeof supplierStatus] ?? r.status);
+              const stageHex = !flowDone && !isDraft && place?.current ? stepColor(place.current, place.currentIndex) : undefined;
               return (
                 <Card
                   key={`sup-${r.id}`}
                   className="p-4 border-border/70 hover:border-primary/40 hover:shadow-sm transition-all cursor-pointer"
-                  onClick={() => setSupplierOpen(r.id)}
+                  onClick={() => (isDraft && ses.can("pedidos.criar") ? continueSupplierDraft(r) : setSupplierOpen(r.id))}
                 >
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
                     <div className="min-w-0 flex-1 space-y-1.5">
@@ -348,7 +383,13 @@ function PedidosPage() {
                           {stageLabel}
                         </Badge>
                       </div>
-                      <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setSupplierOpen(r.id); }}>Abrir</Button>
+                      {isDraft && ses.can("pedidos.criar") ? (
+                        <Button size="sm" onClick={(e) => { e.stopPropagation(); continueSupplierDraft(r); }}>
+                          Continuar
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setSupplierOpen(r.id); }}>Abrir</Button>
+                      )}
                     </div>
                   </div>
                 </Card>
@@ -358,9 +399,22 @@ function PedidosPage() {
         </div>
       </div>
 
-      {newOpen && <NewOrderDialog open onClose={() => setNewOpen(false)} initial={editing} />}
-      {supplierOpen && <SupplierOrderDetail id={supplierOpen} onClose={() => setSupplierOpen(null)} />}
-      <OrderSheet key={open?.id ?? "closed"} order={open} onClose={() => setOpenId(null)} onEdit={(o) => { if (o.status === "concluido") return; setOpenId(null); setEditing(o); setNewOpen(true); }} />
+      {newOpen && (
+        <NewOrderDialog
+          open
+          onClose={() => { setNewOpen(false); setEditing(undefined); setEditingRequest(undefined); }}
+          initial={editing}
+          initialRequest={editingRequest}
+        />
+      )}
+      {supplierOpen && (
+        <SupplierOrderDetail
+          id={supplierOpen}
+          onClose={() => setSupplierOpen(null)}
+          onContinue={(request) => continueSupplierDraft(request)}
+        />
+      )}
+      <OrderSheet key={open?.id ?? "closed"} order={open} onClose={() => setOpenId(null)} onEdit={(o) => { if (o.status === "concluido") return; continueDraft(o); }} />
     </AppShell>
   );
 }

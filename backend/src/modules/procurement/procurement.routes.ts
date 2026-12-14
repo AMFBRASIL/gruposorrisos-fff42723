@@ -44,7 +44,7 @@ export function registerProcurementRoutes(procurement: ProcurementService, auth:
     app.post("/purchases/:id/send", async (request) => procurement.sendPurchase(request.procurementUser, (request.params as { id: string }).id));
     app.post("/purchases/:id/receive", async (request) => procurement.receivePurchase(request.procurementUser, (request.params as { id: string }).id, parse(z.object({ qty: z.record(z.string(), z.number()), damaged: z.record(z.string(), z.number()).default({}), prices: z.record(z.string(), z.number().optional()).default({}), notes: z.string().max(1000).default("") }), request.body), request.ip ?? null));
     app.post("/requests", async (request) => {
-      const body = parse(z.object({ send: z.boolean(), branchId: z.string(), supplierId: z.string(), desiredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), priority: z.enum(["baixa", "normal", "alta", "urgente"]), notes: z.string().max(2000).default(""), file: z.string().max(255).optional(), items: z.array(item).min(1) }), request.body);
+      const body = parse(z.object({ id: z.string().optional(), send: z.boolean(), branchId: z.string(), supplierId: z.string(), desiredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), priority: z.enum(["baixa", "normal", "alta", "urgente"]), notes: z.string().max(2000).default(""), file: z.string().max(255).optional(), items: z.array(item).min(1) }), request.body);
       return procurement.saveRequest(request.procurementUser, body, body.send);
     });
     app.post("/requests/:id/respond", async (request) => {

@@ -25,6 +25,7 @@ import { OrderReview } from './order-review';
 import { CurrencyInput } from './ui/currency-input';
 import { usePurchasing, saveSupplierRequest } from '@/lib/procurement-live';
 import type { ImportItem } from '@/lib/order-csv';
+import type { SupplierRequest } from '@/lib/supplier-orders';
 
 const sel = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 export const priorityMeta: Record<Priority, string> = { baixa: "bg-muted text-muted-foreground", normal: "bg-info/10 text-info border-info/30", alta: "bg-warning/10 text-warning border-warning/30", urgente: "bg-destructive/10 text-destructive border-destructive/30" };
@@ -37,42 +38,77 @@ const HERO_BG_SVG = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/200
 const ORDER_SHEET_CLASS =
   "w-full sm:max-w-[1040px] p-0 flex flex-col gap-0 overflow-hidden border-l border-border [&>button]:text-white/80 [&>button]:hover:text-white [&>button]:bg-white/10 [&>button]:hover:bg-white/20 [&>button]:h-8 [&>button]:w-8 [&>button]:rounded-full [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:top-4 [&>button]:right-4";
 
-export function NewOrderDialog({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: Order }) {
+export function NewOrderDialog({ open, onClose, initial, initialRequest }: { open: boolean; onClose: () => void; initial?: Order; initialRequest?: SupplierRequest }) {
   const s = useErp(); const ses = useSession(); const st = useStock();
   const allowed = s.branches.filter(b => b.type !== "administracao" && b.active && ses.can("pedidos.criar", b.id) && ses.visible.includes(b.id));
-  const [step, setStep] = useState(0);
-  const [branchId, setBranch] = useState(initial?.branchId ?? (ses.filter !== "all" ? ses.filter : allowed[0]?.id ?? ""));
-  const [priority, setPriority] = useState<Priority>(initial?.priority ?? "normal");
-  const [desiredDate, setDate] = useState(initial?.desiredDate ?? new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10));
-  const [notes, setNotes] = useState(initial?.notes ?? "");
-  const [cart, setCart] = useState<ImportItem[]>(initial?.items.map(i => ({ materialId: i.materialId, requested: i.requested })) ?? []);
+  const seedItems = initial?.items.map((i) => ({ materialId: i.materialId, requested: i.requested }))
+    ?? initialRequest?.items.map((i) => ({ materialId: i.materialId, requested: i.requested, unitPrice: i.unitPrice, supplierCode: i.supplierCode }))
+    ?? [];
+  const [step, setStep] = useState(seedItems.length > 0 ? 2 : 0);
+  const [branchId, setBranch] = useState(initial?.branchId ?? initialRequest?.branchId ?? (ses.filter !== "all" ? ses.filter : allowed[0]?.id ?? ""));
+  const [priority, setPriority] = useState<Priority>((initial?.priority ?? initialRequest?.priority ?? "normal") as Priority);
+  const [desiredDate, setDate] = useState(initial?.desiredDate ?? initialRequest?.desiredDate ?? new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10));
+  const [notes, setNotes] = useState(initial?.notes ?? initialRequest?.notes ?? "");
+  const [cart, setCart] = useState<ImportItem[]>(seedItems);
   const { sup } = usePurchasing();
-  const [target, setTarget] = useState('cd'); const [supplierId, setSupplierId] = useState(sup[0]?.id ?? '');
-  const [mode, setMode] = useState('manual'); const [file, setFile] = useState<string>();
+  const [target, setTarget] = useState(initialRequest ? "supplier" : "cd");
+  const [supplierId, setSupplierId] = useState(initialRequest?.supplierId ?? (sup[0]?.id ?? ""));
+  const [mode, setMode] = useState("manual");
+  const [file, setFile] = useState<string | undefined>(initialRequest?.file);
   const [q, setQ] = useState(""); const [cat, setCat] = useState("Todas");
+  const [draftId, setDraftId] = useState<string | undefined>(initial?.id ?? initialRequest?.id);
+  const [saving, setSaving] = useState(false);
+  const draftNumber = initial?.number ?? initialRequest?.number;
+  const isDraftStatus = initial?.status === "rascunho" || initialRequest?.status === "rascunho" || (!initial && !initialRequest && !!draftId);
+  const [csvReady, setCsvReady] = useState<ImportItem[]>([]);
+  const [csvPending, setCsvPending] = useState(0);
   const found = useMemo(() => materials.filter(m => (cat === "Todas" || m.category === cat) && `${m.name} ${m.code} ${m.sku}`.toLowerCase().includes(q.toLowerCase())), [q, cat]);
   const cd = distributionId();
   const avail = (mid: string) => balanceOf(st, mid, cd) - (st.balances.find(b => b.materialId === mid && b.clinicId === cd)?.reserved ?? 0);
   const suggested = (mid: string) => { const m = getMaterial(mid); return Math.max(0, m.max - balanceOf(st, mid, branchId)); };
   const steps = [{ title: "Identificação", desc: "Filial, atendimento e prioridade", icon: ClipboardList }, { title: "Origem da lista", desc: "Catálogo manual ou arquivo CSV", icon: Upload }, { title: "Materiais", desc: "Quantidades, unidades e conciliação", icon: PackageSearch }, { title: "Condições", desc: "Prazo e observações", icon: ClipboardPenLine }, { title: "Revisão", desc: "Volumes, saldos e valores", icon: FileCheck2 }];
-  const valid = !!branchId && !!desiredDate && (target === 'cd' || !!supplierId) && cart.length > 0 && cart.every(i => Number.isFinite(i.requested) && i.requested > 0);
-  const canNext = step === 0 ? !!branchId && !!desiredDate && (target === 'cd' || !!supplierId) : step === 2 || step === 4 ? valid : true;
+  const draftItems = cart.length > 0 ? cart : (mode === "csv" ? csvReady : []);
+  const itemsOk = (items: ImportItem[]) => items.length > 0 && items.every((i) => Number.isFinite(i.requested) && i.requested > 0);
+  const canDraft = !!branchId && !!desiredDate && (target === "cd" || !!supplierId) && itemsOk(draftItems);
+  const valid = !!branchId && !!desiredDate && (target === "cd" || !!supplierId) && itemsOk(cart);
+  const canNext = step === 0 ? !!branchId && !!desiredDate && (target === "cd" || !!supplierId) : step === 2 || step === 4 ? valid : true;
   const progressPct = Math.round(((step + 1) / steps.length) * 100);
-  const estimatedTotal = cart.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? getMaterial(i.materialId).cost), 0);
+  const estimatedTotal = draftItems.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? getMaterial(i.materialId).cost), 0);
 
   const finish = (send: boolean) => {
-    if (!valid) return toast.error('Confira filial, prazo e quantidades');
-    if (target === 'supplier') {
-      void saveSupplierRequest({ branchId, supplierId, priority, desiredDate, notes, items: cart, file }, send).then(result => {
+    const items = send ? cart : draftItems;
+    if (send && !valid) return toast.error(cart.length === 0 ? "Confirme os materiais do CSV ou adicione itens ao pedido" : "Confira filial, prazo e quantidades");
+    if (!send && !canDraft) return toast.error(draftItems.length === 0 ? "Adicione ou concilie ao menos um material para salvar o rascunho" : "Confira filial, prazo e quantidades");
+    if (saving) return;
+    const partialCsv = !send && mode === "csv" && cart.length === 0 && csvPending > 0;
+    const pendingNote = partialCsv ? ` (${csvPending} pendentes ficaram de fora)` : "";
+    setSaving(true);
+    if (!send && cart.length === 0 && items.length > 0) setCart(items);
+    if (target === "supplier") {
+      void saveSupplierRequest({ id: draftId ?? initialRequest?.id, branchId, supplierId, priority, desiredDate, notes, items, file }, send).then((result) => {
+        setSaving(false);
         if (result.error) return toast.error(result.error);
-        toast.success(send ? `Pedido ${result.request?.number} aguardando preços` : 'Rascunho salvo'); onClose();
+        if (!send && result.request?.id) setDraftId(result.request.id);
+        toast.success(send ? `Pedido ${result.request?.number} aguardando preços` : `Rascunho ${result.request?.number ?? ""} salvo com ${items.length} itens${pendingNote}. Continue depois em Pedidos.`);
+        onClose();
       });
       return;
     }
-    void saveDraft({ branchId, priority, desiredDate, notes, items: cart }, initial?.id).then(async (r) => {
-      if (!r.ok) return toast.error(r.error);
-      if (send) { const e = await actions.submit(r.order.id); if (e) return toast.error(e); toast.success(`Pedido ${r.order.number} enviado para aprovação`); }
-      else toast.success("Rascunho salvo");
+    void saveDraft({ branchId, priority, desiredDate, notes, items }, draftId ?? initial?.id).then(async (r) => {
+      if (!r.ok) {
+        setSaving(false);
+        return toast.error(r.error);
+      }
+      setDraftId(r.order.id);
+      if (send) {
+        const e = await actions.submit(r.order.id);
+        setSaving(false);
+        if (e) return toast.error(e);
+        toast.success(`Pedido ${r.order.number} enviado para aprovação`);
+      } else {
+        setSaving(false);
+        toast.success(`Rascunho ${r.order.number} salvo com ${items.length} itens${pendingNote}. Continue em Pedidos → Rascunhos.`);
+      }
       onClose();
     });
   };
@@ -86,9 +122,16 @@ export function NewOrderDialog({ open, onClose, initial }: { open: boolean; onCl
           style={{ backgroundImage: HERO_BG_SVG, backgroundSize: "cover", backgroundPosition: "center" }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pr-10">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 backdrop-blur-sm">
-              <ShoppingCart className="h-3 w-3" />
-              {initial ? `Editando ${initial.number}` : "Pedido de Material"}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 backdrop-blur-sm">
+                <ShoppingCart className="h-3 w-3" />
+                {draftNumber || draftId ? `Editando ${draftNumber ?? "rascunho"}` : "Pedido de Material"}
+              </div>
+              {isDraftStatus && (
+                <div className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200">
+                  Rascunho
+                </div>
+              )}
             </div>
             <span className="text-xs font-medium text-slate-300">
               Etapa {step + 1} de {steps.length} · {progressPct}%
@@ -96,7 +139,7 @@ export function NewOrderDialog({ open, onClose, initial }: { open: boolean; onCl
           </div>
 
           <SheetTitle className="mt-2.5 text-xl font-semibold tracking-tight text-white">
-            {initial ? `Editar Pedido ${initial.number}` : "Novo Pedido de Material"}
+            {draftNumber ? `Continuar ${draftNumber}` : "Novo Pedido de Material"}
           </SheetTitle>
           <SheetDescription className="mt-1 text-xs leading-relaxed text-slate-300 max-w-xl">
             {steps[step].title} — {steps[step].desc}
@@ -176,7 +219,7 @@ export function NewOrderDialog({ open, onClose, initial }: { open: boolean; onCl
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">Itens</span>
-                <span className="font-semibold">{cart.length}</span>
+                <span className="font-semibold">{draftItems.length}</span>
               </div>
               <div className="pt-2 border-t border-border flex justify-between gap-2">
                 <span className="text-muted-foreground">Estimativa</span>
@@ -190,7 +233,7 @@ export function NewOrderDialog({ open, onClose, initial }: { open: boolean; onCl
               {step === 0 && (<>
                 <div className="grid md:grid-cols-2 gap-3">
                   <div className="space-y-1"><Label>Filial solicitante</Label><select className={sel} value={branchId} onChange={e => setBranch(e.target.value)}>{allowed.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
-                  <div className="space-y-1"><Label>Atendimento</Label><select aria-label="Atendimento do pedido" disabled={!!initial} className={sel} value={target} onChange={e => setTarget(e.target.value)}><option value="cd">Centro de Distribuição</option><option value="supplier">Fornecedor definido</option></select></div>
+                  <div className="space-y-1"><Label>Atendimento</Label><select aria-label="Atendimento do pedido" disabled={!!initial || !!initialRequest} className={sel} value={target} onChange={e => setTarget(e.target.value)}><option value="cd">Centro de Distribuição</option><option value="supplier">Fornecedor definido</option></select></div>
                   {target === 'supplier' && <div className="space-y-1 md:col-span-2"><Label>Fornecedor</Label><select aria-label="Fornecedor do pedido" className={sel} value={supplierId} onChange={e => setSupplierId(e.target.value)}>{sup.map(supplier => <option value={supplier.id} key={supplier.id}>{supplier.name}</option>)}</select></div>}
                   <div className="space-y-1"><Label>Solicitante</Label><Input value={ses.user.name} disabled /></div>
                   <div className="space-y-1"><Label>Data desejada</Label><Input type="date" value={desiredDate} onChange={e => setDate(e.target.value)} /></div>
@@ -203,7 +246,34 @@ export function NewOrderDialog({ open, onClose, initial }: { open: boolean; onCl
               </>)}
               {step === 1 && <div className="grid sm:grid-cols-2 gap-4"><Button variant={mode === 'manual' ? 'default' : 'outline'} className="h-28 flex-col gap-3" onClick={() => setMode('manual')}><PackageSearch className="h-7 w-7" />Selecionar no catálogo</Button><Button variant={mode === 'csv' ? 'default' : 'outline'} className="h-28 flex-col gap-3" onClick={() => setMode('csv')}><Upload className="h-7 w-7" />Importar arquivo CSV</Button></div>}
               {step === 2 && (<>
-                {mode === 'csv' && <OrderCsvImport onConfirm={(items, filename) => { if (items.some(i => cart.some(c => c.materialId === i.materialId))) return toast.error('Há materiais já presentes na lista. Remova-os antes de confirmar o arquivo'); setCart([...cart, ...items]); setFile(filename); setMode('manual'); toast.success(`${items.length} materiais incluídos`); }} />}
+                {mode === "csv" && (
+                  <OrderCsvImport
+                    onReadyChange={(items, meta) => {
+                      setCsvReady((prev) => {
+                        if (
+                          prev.length === items.length &&
+                          prev.every((p, i) => p.materialId === items[i]?.materialId && p.requested === items[i]?.requested)
+                        ) {
+                          return prev;
+                        }
+                        return items;
+                      });
+                      setCsvPending((prev) => (prev === meta.pending ? prev : meta.pending));
+                      if (meta.file) setFile((prev) => (prev === meta.file ? prev : meta.file));
+                    }}
+                    onConfirm={(items, filename) => {
+                      if (items.some((i) => cart.some((c) => c.materialId === i.materialId))) {
+                        return toast.error("Há materiais já presentes na lista. Remova-os antes de confirmar o arquivo");
+                      }
+                      setCart([...cart, ...items]);
+                      setCsvReady([]);
+                      setCsvPending(0);
+                      setFile(filename);
+                      setMode("manual");
+                      toast.success(`${items.length} materiais incluídos`);
+                    }}
+                  />
+                )}
                 <div className="flex gap-2">
                   <div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input className="pl-9" placeholder="Nome, código ou código de barras" value={q} onChange={e => setQ(e.target.value)} /></div>
                   <select className={`${sel} w-56`} value={cat} onChange={e => setCat(e.target.value)}><option>Todas</option>{categories.map(c => <option key={c}>{c}</option>)}</select>
@@ -255,17 +325,31 @@ export function NewOrderDialog({ open, onClose, initial }: { open: boolean; onCl
               >
                 {step === 0 ? "Cancelar" : <><ChevronLeft className="h-4 w-4 mr-1" />Voltar</>}
               </Button>
-              <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" onClick={() => finish(false)} disabled={!valid}>
-                  Salvar rascunho
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => finish(false)}
+                  disabled={!canDraft || saving}
+                  title={
+                    !canDraft
+                      ? draftItems.length === 0
+                        ? "Adicione ou concilie materiais para salvar o rascunho"
+                        : "Confira filial, prazo e destino"
+                      : csvPending > 0 && mode === "csv" && cart.length === 0
+                        ? `Salva ${draftItems.length} conciliados; ${csvPending} pendentes ficam de fora`
+                        : "Salva para continuar depois"
+                  }
+                >
+                  {saving ? "Salvando..." : "Salvar rascunho"}
                 </Button>
                 {step < steps.length - 1 ? (
-                  <Button type="button" onClick={() => setStep((s) => s + 1)} disabled={!canNext}>
+                  <Button type="button" onClick={() => setStep((s) => s + 1)} disabled={!canNext || saving}>
                     Próxima etapa
                     <ChevronRight className="h-4 w-4 ml-1" />
                   </Button>
                 ) : (
-                  <Button type="button" onClick={() => finish(true)} disabled={!valid}>
+                  <Button type="button" onClick={() => finish(true)} disabled={!valid || saving}>
                     {target === "supplier" ? "Solicitar preços" : "Enviar pedido"}
                   </Button>
                 )}
@@ -365,11 +449,18 @@ export function OrderSheet({ order, onClose, onEdit }: { order: Order | null; on
                 {branchName(o.branchId)} · Atendimento: {branchName(o.sourceId)} · Solicitante: {userName(o.requesterId)}
               </SheetDescription>
             </div>
-            {canMove && (
-              <Button size="sm" onClick={() => askStage.current?.()}>
-                {place?.next ? `Avançar para ${place.next.name}` : "Concluir fluxo"}
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {(o.status === "rascunho" || o.status === "correcao") && o.requesterId === ses.user.id && (
+                <Button size="sm" variant="secondary" onClick={() => onEdit(o)}>
+                  Continuar rascunho
+                </Button>
+              )}
+              {canMove && (
+                <Button size="sm" onClick={() => askStage.current?.()}>
+                  {place?.next ? `Avançar para ${place.next.name}` : "Concluir fluxo"}
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="mt-4 h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
@@ -381,7 +472,7 @@ export function OrderSheet({ order, onClose, onEdit }: { order: Order | null; on
         </div>
 
         {/* Body: left rail + right content */}
-        <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+        <div className="flex flex-1 min-h-0 overflow-hidden flex-col md:flex-row">
           <aside className="shrink-0 max-h-[30dvh] md:max-h-none md:w-64 border-b md:border-b-0 md:border-r border-border bg-muted/25 p-4 md:p-5 overflow-auto">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-3 hidden md:block">
               Seções do pedido
@@ -423,8 +514,14 @@ export function OrderSheet({ order, onClose, onEdit }: { order: Order | null; on
             </div>
           </aside>
 
-          <div className="flex-1 min-h-0 flex flex-col">
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-sm">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <div
+              className={
+                section === "itens"
+                  ? "flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-5 text-sm"
+                  : "flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-5 text-sm"
+              }
+            >
               {section === "visao" && (
                 <>
                   {isCompleted && (
