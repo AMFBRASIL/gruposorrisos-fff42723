@@ -1,15 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { StockStat, ChartCard, tooltipStyle, axisProps } from "@/components/stock-ui";
-import { NewInventoryWizard, getInventoryDrafts, type InventoryDraft } from "@/components/stock-wizards";
-import { useStock, getClinic, brl, daysUntil, clinics, useStockSession } from "@/lib/stock-live";
+import { NewInventoryWizard, getInventoryDrafts, upsertInventoryDraft, type InventoryDraft } from "@/components/stock-wizards";
+import { buildInventoryDraftCounts, type LegacyInventoryRow } from "@/lib/inventory-import";
+import { useStock, getClinic, brl, daysUntil, clinics, materials, useStockSession } from "@/lib/stock-live";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
-import { Plus, ClipboardCheck, Target, TrendingDown, TrendingUp, CalendarClock, Building2 } from "lucide-react";
+import { Plus, ClipboardCheck, Target, TrendingDown, TrendingUp, CalendarClock, Building2, FileDown, Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/inventarios")({
   head: () => ({ meta: [
@@ -27,6 +30,12 @@ function InvPage() {
   const [open, setOpen] = useState(false);
   const [activeDraft, setActiveDraft] = useState<InventoryDraft | null>(null);
   const [overdueOpen, setOverdueOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importBranchId, setImportBranchId] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [draftTick, setDraftTick] = useState(0);
+  const allowedBranches = clinics.filter((c) => ses.visible.includes(c.id) && ses.can("inventario.realizar", c.id));
+  void draftTick;
   const drafts = getInventoryDrafts().filter((d) => ses.scope.includes(d.branchId));
   const list = st.inventories.filter(i => ses.scope.includes(i.branchId)).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
   const counted = list.reduce((a, i) => a + i.counted, 0);
@@ -34,6 +43,48 @@ function InvPage() {
   const accuracy = counted ? Math.round(((counted - divs) / counted) * 100) : 100;
   const chart = list.slice().reverse().map(i => ({ name: i.number, Sobras: Math.round(i.valueIn), Faltas: Math.round(i.valueOut) }));
   const overdue = clinics.filter(c => ses.visible.includes(c.id) && !list.some(i => i.branchId === c.id && daysUntil(i.date) > -30));
+
+  async function importLegacyDraft() {
+    if (!importBranchId) return toast.error("Selecione a filial do inventário");
+    if (!ses.can("inventario.realizar", importBranchId)) return toast.error("Sem permissão de inventário nesta filial");
+    if (!materials.length) return toast.error("Cadastro de materiais ainda não carregou");
+    setImporting(true);
+    try {
+      const response = await fetch("/imports/inventario-legado.json");
+      if (!response.ok) throw new Error("Arquivo de inventário legado não encontrado");
+      const rows = (await response.json()) as LegacyInventoryRow[];
+      if (!Array.isArray(rows) || !rows.length) throw new Error("JSON de inventário inválido");
+      const { counts, report } = buildInventoryDraftCounts(rows, materials);
+      if (!report.filled) throw new Error("Nenhuma contagem casou com materiais do cadastro");
+      const draft: InventoryDraft = {
+        id: crypto.randomUUID(),
+        branchId: importBranchId,
+        scope: "Completo",
+        blind: true,
+        counts,
+        step: 2,
+        savedAt: new Date().toISOString(),
+      };
+      upsertInventoryDraft(draft);
+      setDraftTick((n) => n + 1);
+      setImportOpen(false);
+      setActiveDraft(draft);
+      setOpen(true);
+      toast.success(
+        `Rascunho criado · ${report.filled} contagens importadas (estoque não alterado)`,
+      );
+      if (report.conflicts.length || report.unmatched.length || report.ambiguousMaterials.length) {
+        toast.message(
+          `Revisar: ${report.conflicts.length} conflito(s), ${report.unmatched.length} código(s) sem material, ${report.ambiguousMaterials.length} ambíguo(s)`,
+        );
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao importar inventário");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   return (
     <AppShell
       title="Inventários"
@@ -47,9 +98,22 @@ function InvPage() {
             </Button>
           )}
           {ses.can("inventario.realizar") && (
-            <Button size="sm" onClick={() => { setActiveDraft(null); setOpen(true); }}>
-              <Plus className="h-4 w-4 mr-1" />Novo Inventário
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setImportBranchId(allowedBranches[0]?.id ?? "");
+                  setImportOpen(true);
+                }}
+              >
+                <FileDown className="h-4 w-4 mr-1" />
+                Importar legado
+              </Button>
+              <Button size="sm" onClick={() => { setActiveDraft(null); setOpen(true); }}>
+                <Plus className="h-4 w-4 mr-1" />Novo Inventário
+              </Button>
+            </>
           )}
         </div>
       }
@@ -142,6 +206,49 @@ function InvPage() {
           </div>
           <div className="p-4 border-t border-border flex justify-end">
             <Button variant="outline" onClick={() => setOverdueOpen(false)}>Fechar</Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+      <Sheet open={importOpen} onOpenChange={(next) => !importing && setImportOpen(next)}>
+        <SheetContent side="right" className="w-full sm:max-w-lg flex flex-col p-0">
+          <SheetHeader className="p-6 border-b border-border">
+            <SheetTitle className="flex items-center gap-2">
+              <FileDown className="h-5 w-5 text-primary" />
+              Importar inventário legado
+            </SheetTitle>
+            <SheetDescription>
+              Cria apenas um rascunho para conferência. Não altera saldo até você concluir o inventário.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex-1 overflow-y-auto p-6 space-y-4">
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-950 dark:text-amber-100">
+              Contagens com conflito no JSON ficam em branco para revisão manual. Itens sem quantidade contada também não são preenchidos.
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="import-branch">Filial da contagem</Label>
+              <select
+                id="import-branch"
+                className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
+                value={importBranchId}
+                onChange={(e) => setImportBranchId(e.target.value)}
+                disabled={importing}
+              >
+                <option value="">Selecione…</option>
+                {allowedBranches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>{branch.name}</option>
+                ))}
+              </select>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Fonte: <span className="font-mono">/imports/inventario-legado.json</span> · casa pelo código do material.
+            </p>
+          </div>
+          <div className="p-4 border-t border-border flex justify-end gap-2">
+            <Button variant="outline" disabled={importing} onClick={() => setImportOpen(false)}>Cancelar</Button>
+            <Button disabled={importing || !importBranchId} onClick={() => void importLegacyDraft()}>
+              {importing ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <FileDown className="h-4 w-4 mr-1.5" />}
+              Criar rascunho
+            </Button>
           </div>
         </SheetContent>
       </Sheet>
