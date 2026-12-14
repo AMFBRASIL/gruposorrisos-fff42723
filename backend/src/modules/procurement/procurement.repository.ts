@@ -89,7 +89,7 @@ export class ProcurementRepository {
       this.pool.query<RowDataPacket[]>("SELECT id, number, branch_id, supplier_id, priority, status, desired_date, notes, purchase_order_id, created_at FROM supplier_requests ORDER BY id DESC"),
       this.pool.query<RowDataPacket[]>("SELECT request_id, material_id, requested_qty, reference_price, supplier_code FROM supplier_request_items"),
       this.pool.query<RowDataPacket[]>("SELECT id, request_id, notes, file_name, created_at, responded_by FROM supplier_responses ORDER BY version"),
-      this.pool.query<RowDataPacket[]>(`SELECT ri.response_id, sri.material_id, ri.offered_qty, ri.unit_price, ri.supplier_code
+      this.pool.query<RowDataPacket[]>(`SELECT ri.response_id, sri.material_id, sri.requested_qty, ri.offered_qty, ri.unit_price, ri.supplier_code, ri.notes
         FROM supplier_response_items ri JOIN supplier_request_items sri ON sri.id = ri.request_item_id`),
       this.pool.query<RowDataPacket[]>("SELECT branch_id, period, limit_value, block_on_exceed FROM purchase_budgets"),
       this.pool.query<RowDataPacket[]>("SELECT ref_key, branch_id, period, committed_value, spent_value FROM procurement_commitments"),
@@ -221,7 +221,14 @@ export class ProcurementRepository {
         items: (requestItemMap.get(text(row.id)) ?? []).map((item) => ({ materialId: text(item.material_id), requested: num(item.requested_qty), unitPrice: item.reference_price == null ? undefined : num(item.reference_price), supplierCode: item.supplier_code ? text(item.supplier_code) : undefined })),
         versions: (responseMap.get(text(row.id)) ?? []).map((response) => ({
           at: stamp(response.created_at), user: userName.get(text(response.responded_by)) ?? "Usuário", file: response.file_name ? text(response.file_name) : undefined, notes: response.notes ? text(response.notes) : undefined,
-          items: (responseItemMap.get(text(response.id)) ?? []).map((item) => ({ materialId: text(item.material_id), requested: num(item.offered_qty), unitPrice: num(item.unit_price), supplierCode: item.supplier_code ? text(item.supplier_code) : undefined })),
+          items: (responseItemMap.get(text(response.id)) ?? []).map((item) => ({
+            materialId: text(item.material_id),
+            requested: num(item.requested_qty),
+            offeredQty: num(item.offered_qty),
+            unitPrice: num(item.unit_price),
+            supplierCode: item.supplier_code ? text(item.supplier_code) : undefined,
+            note: item.notes ? text(item.notes) : undefined,
+          })),
         })),
         workflow: text(row.status) === "rascunho" ? undefined : (metaMap.get(`request:${text(row.id)}`) ?? undefined),
         events: eventMap.get(`supplier_request:${text(row.id)}`) ?? [],
@@ -429,23 +436,39 @@ export class ProcurementRepository {
     });
   }
 
-  async respondRequest(userId: string, requestId: string, items: { materialId: string; requested: number; unitPrice?: number; supplierCode?: string }[], file?: string) {
+  async respondRequest(userId: string, requestId: string, items: { materialId: string; requested: number; unitPrice?: number; supplierCode?: string; note?: string }[], file?: string) {
     const id = plainId(requestId, "r");
     return transaction(this.pool, async (conn) => {
       const [request] = await conn.query<RowDataPacket[]>("SELECT id, branch_id, supplier_id, status FROM supplier_requests WHERE id = ?", [id]);
       if (!request[0] || !["aguardando", "resposta", "correcao"].includes(text(request[0].status))) throw new ProcurementError("VALIDATION", "Pedido não está aberto para preços.");
       const [current] = await conn.query<RowDataPacket[]>("SELECT id, material_id, requested_qty FROM supplier_request_items WHERE request_id = ?", [id]);
-      if (items.length !== current.length || items.some((item) => !current.some((row) => text(row.material_id) === item.materialId && num(row.requested_qty) === item.requested) || (item.unitPrice ?? -1) < 0)) throw new ProcurementError("VALIDATION", "Material, quantidade ou preço inválido.");
+      if (
+        items.length !== current.length
+        || items.some((item) => {
+          const source = current.find((row) => text(row.material_id) === item.materialId);
+          return !source
+            || (item.unitPrice ?? -1) < 0
+            || !Number.isFinite(item.requested)
+            || item.requested < 0
+            || item.requested > num(source.requested_qty) * 10;
+        })
+      ) {
+        throw new ProcurementError("VALIDATION", "Material, quantidade oferecida ou preço inválido.");
+      }
       const [versionRow] = await conn.query<RowDataPacket[]>("SELECT COALESCE(MAX(version), 0) + 1 AS version FROM supplier_responses WHERE request_id = ?", [id]);
-      const [response] = await conn.query<ResultSetHeader>("INSERT INTO supplier_responses (request_id, version, responded_by, channel, source, file_name, total_value, notes) VALUES (?, ?, ?, 'interno', ?, ?, ?, ?)", [id, versionRow[0].version, userId, file ? "csv" : "manual", file ?? null, items.reduce((sum, item) => sum + item.requested * (item.unitPrice ?? 0), 0), file ?? null]);
+      const totalValue = items.reduce((sum, item) => sum + item.requested * (item.unitPrice ?? 0), 0);
+      const [response] = await conn.query<ResultSetHeader>("INSERT INTO supplier_responses (request_id, version, responded_by, channel, source, file_name, total_value, notes) VALUES (?, ?, ?, 'interno', ?, ?, ?, ?)", [id, versionRow[0].version, userId, file ? "csv" : "manual", file ?? null, totalValue, file ?? null]);
       for (const item of items) {
         const source = current.find((row) => text(row.material_id) === item.materialId);
-        await conn.query("INSERT INTO supplier_response_items (response_id, request_item_id, offered_qty, unit_price, supplier_code) VALUES (?, ?, ?, ?, ?)", [response.insertId, source?.id, item.requested, item.unitPrice ?? 0, item.supplierCode || null]);
+        await conn.query(
+          "INSERT INTO supplier_response_items (response_id, request_item_id, offered_qty, unit_price, supplier_code, notes) VALUES (?, ?, ?, ?, ?, ?)",
+          [response.insertId, source?.id, item.requested, item.unitPrice ?? 0, item.supplierCode || null, item.note?.trim() || null],
+        );
         if (item.supplierCode) await conn.query("INSERT INTO supplier_material_codes (supplier_id, material_id, supplier_code, last_price, last_price_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE material_id = VALUES(material_id), last_price = VALUES(last_price), last_price_at = UTC_TIMESTAMP()", [request[0].supplier_id, item.materialId, item.supplierCode, item.unitPrice ?? 0]);
       }
       const materials = await this.materials(conn, items.map((item) => item.materialId));
       const workflow = await this.readWorkflow(conn, "request", id);
-      const next = workflow ? { ...workflow, candidates: workflow.candidates ?? workflow.steps, steps: (workflow.candidates ?? workflow.steps).filter((step) => stepApplies(step, { value: items.reduce((sum, item) => sum + item.requested * (item.unitPrice ?? 0), 0), branchId: text(request[0].branch_id), categories: [...materials.values()].map((item) => item.category) })), index: 0, startedAt: new Date().toISOString(), decisions: [] } : null;
+      const next = workflow ? { ...workflow, candidates: workflow.candidates ?? workflow.steps, steps: (workflow.candidates ?? workflow.steps).filter((step) => stepApplies(step, { value: totalValue, branchId: text(request[0].branch_id), categories: [...materials.values()].map((item) => item.category) })), index: 0, startedAt: new Date().toISOString(), decisions: [] } : null;
       await this.persistWorkflow(conn, "request", id, next);
       await conn.query("UPDATE supplier_requests SET status = 'resposta' WHERE id = ?", [id]);
       await this.event(conn, "supplier_request", Number(id), "Preços registrados", text(request[0].status), "resposta", file ?? null, userId);
@@ -497,9 +520,11 @@ export class ProcurementRepository {
         }
         const [latest] = await conn.query<RowDataPacket[]>("SELECT id FROM supplier_responses WHERE request_id = ? ORDER BY version DESC LIMIT 1", [id]);
         if (!latest[0]) throw new ProcurementError("VALIDATION", "Sem preços confirmados.");
-        const [lines] = await conn.query<RowDataPacket[]>(`SELECT sri.material_id, sri.requested_qty, ri.unit_price FROM supplier_response_items ri JOIN supplier_request_items sri ON sri.id = ri.request_item_id WHERE ri.response_id = ?`, [latest[0].id]);
-        const prices = Object.fromEntries(lines.map((line) => [text(line.material_id), num(line.unit_price)]));
-        const purchaseId = await this.insertPurchase(conn, userId, { branchId: text(request[0].branch_id), items: lines.map((line) => ({ materialId: text(line.material_id), qty: num(line.requested_qty) })), confirmed: { supplierId: keyOf("s", request[0].supplier_id), prices } });
+        const [lines] = await conn.query<RowDataPacket[]>(`SELECT sri.material_id, ri.offered_qty, ri.unit_price FROM supplier_response_items ri JOIN supplier_request_items sri ON sri.id = ri.request_item_id WHERE ri.response_id = ?`, [latest[0].id]);
+        const offerLines = lines.filter((line) => num(line.offered_qty) > 0);
+        if (!offerLines.length) throw new ProcurementError("VALIDATION", "Nenhum item disponível na resposta do fornecedor.");
+        const prices = Object.fromEntries(offerLines.map((line) => [text(line.material_id), num(line.unit_price)]));
+        const purchaseId = await this.insertPurchase(conn, userId, { branchId: text(request[0].branch_id), items: offerLines.map((line) => ({ materialId: text(line.material_id), qty: num(line.offered_qty) })), confirmed: { supplierId: keyOf("s", request[0].supplier_id), prices } });
         await conn.query("UPDATE supplier_requests SET status = 'aprovado', purchase_order_id = ? WHERE id = ?", [plainId(purchaseId, "p"), id]);
         await conn.query("UPDATE purchase_orders SET supplier_request_id = ? WHERE id = ?", [id, plainId(purchaseId, "p")]);
         await this.event(conn, "supplier_request", Number(id), "Compra aprovada", status, "aprovado", note || null, userId);

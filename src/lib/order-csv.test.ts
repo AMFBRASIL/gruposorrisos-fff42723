@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCsv, reconcileCsv, brazilNumber, CSV_MAX_BYTES, safeCsvCell } from './order-csv';
+import { parseCsv, reconcileCsv, brazilNumber, CSV_MAX_BYTES, safeCsvCell, offeredLineValue } from './order-csv';
 import { materials, getState } from './stock';
 import { saveSupplierRequest, respondSupplierRequest, validateResponse, supplierAction } from './supplier-orders';
 import { getPurchasing, createRequisition } from './purchasing';
@@ -43,11 +43,16 @@ describe('CSV de pedidos', () => {
   it('sinaliza duplicidades', () => { const p = parseCsv('codigo;quantidade\nMAT-0001;1\nMAT-0001;2', 70); expect(reconcileCsv(p.data, p.mapping, materials)[1]?.error).toBe('Material duplicado'); });
   it('rejeita quantidades e preços inválidos', () => { expect(brazilNumber('abc')).toBeNaN(); const p = parseCsv('codigo;quantidade;preco\nMAT-0001;0;-1', 60); expect(reconcileCsv(p.data, p.mapping, materials)[0]?.error).toBe('Quantidade ou preço inválido'); });
   it('neutraliza fórmulas na exportação', () => { expect(safeCsvCell('=SUM(A1)')).toBe("'=SUM(A1)"); });
+  it('calcula valor da proposta pela quantidade ofertada', () => {
+    expect(offeredLineValue({ requested: 10, unitPrice: 5 })).toBe(50);
+    expect(offeredLineValue({ requested: 10, offeredQty: 7, unitPrice: 5 })).toBe(35);
+    expect(offeredLineValue({ requested: 10, offeredQty: 0, unitPrice: 5 })).toBe(0);
+  });
   it('registra versão sem aprovar nem alterar estoque ou custo', () => {
     const stock = getState(); const cost = materials[0]?.cost;
     const result = saveSupplierRequest({ branchId: 'c1', supplierId: 's1', desiredDate: '2026-11-18', priority: 'normal', notes: '', items: [{ materialId: 'm1', requested: 10 }] }, true);
     if (!result.request) throw new Error(result.error);
-    expect(validateResponse(result.request, [{ materialId: 'm2', requested: 10, unitPrice: 12 }])).toBe('Material, quantidade ou preço inválido');
+    expect(validateResponse(result.request, [{ materialId: 'm2', requested: 10, unitPrice: 12 }])).toBe('Material, quantidade oferecida ou preço inválido');
     expect(respondSupplierRequest(result.request.id, [{ materialId: 'm1', requested: 10, unitPrice: 123 }])).toBeNull();
     expect(getPurchasing().pos.some(p => p.id === result.request?.purchaseId)).toBe(false);
     expect(getState()).toBe(stock); expect(materials[0]?.cost).toBe(cost);

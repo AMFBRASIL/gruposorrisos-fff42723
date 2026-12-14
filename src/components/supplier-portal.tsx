@@ -22,6 +22,7 @@ import {
   loadProcurement,
 } from "@/lib/procurement-live";
 import { getMaterial as getLiveMaterial, loadStock, useStock, brl } from "@/lib/stock-live";
+import { offeredLineValue } from "@/lib/order-csv";
 import { stageCursor, stepColor, type Workflow, type WorkflowEvent } from "@/lib/order-workflow";
 import type { PortalRequest } from "@/lib/supplier-portal";
 import { PortalPriceWizard } from "@/components/portal-price-wizard";
@@ -273,7 +274,7 @@ export function SupplierPortal({
                     )
                   : 0;
                 const lastProposalValue = r.responses.length
-                  ? r.responses.at(-1)?.items.reduce((a, i) => a + i.requested * (i.unitPrice ?? 0), 0) ?? 0
+                  ? r.responses.at(-1)?.items.reduce((a, i) => a + offeredLineValue(i), 0) ?? 0
                   : null;
 
                 return (
@@ -407,7 +408,7 @@ export function SupplierPortal({
               : 30;
         const latestResponse = detail.responses.at(-1);
         const latestValue = latestResponse
-          ? latestResponse.items.reduce((a, i) => a + i.requested * (i.unitPrice ?? 0), 0)
+          ? latestResponse.items.reduce((a, i) => a + offeredLineValue(i), 0)
           : 0;
 
         const navItems = [
@@ -654,7 +655,7 @@ export function SupplierPortal({
                               </span>
                             </div>
                             <div className="text-sm font-semibold text-primary">
-                              Total: {brl(v.items.reduce((a, i) => a + i.requested * (i.unitPrice ?? 0), 0))}
+                              Total: {brl(v.items.reduce((a, i) => a + offeredLineValue(i), 0))}
                             </div>
                             {v.notes && (
                               <p className="text-xs text-muted-foreground whitespace-pre-wrap border-t border-border pt-2">

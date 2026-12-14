@@ -138,7 +138,22 @@ export function PortalPriceWizard({
     { title: "Revisão e envio", desc: "Confira os valores da proposta", icon: FileCheck2 },
   ] as const;
 
-  const valid = !validatePortalPrices(request, items);
+  const offeredPreview = useMemo(
+    () =>
+      items.map((i) => {
+        const ex = extras[i.materialId];
+        const offered = ex?.available === "nao" ? 0 : (ex?.availableQty ?? i.requested);
+        return {
+          materialId: i.materialId,
+          requested: offered,
+          unitPrice: i.unitPrice,
+          supplierCode: i.supplierCode,
+          note: ex?.itemNote?.trim() || undefined,
+        };
+      }),
+    [items, extras],
+  );
+  const valid = !validatePortalPrices(request, offeredPreview);
   const filledCount = items.filter(
     (i) => i.unitPrice !== undefined && Number.isFinite(i.unitPrice) && i.unitPrice >= 0,
   ).length;
@@ -272,14 +287,14 @@ export function PortalPriceWizard({
   }
 
   async function save() {
-    const error = validatePortalPrices(request, items);
+    const offeredItems = offeredPreview.map((i) => ({ ...i, unitPrice: i.unitPrice ?? 0, offeredQty: i.requested }));
+    const error = validatePortalPrices(request, offeredItems);
     if (error) return toast.error(error);
     setBusy(true);
     try {
-      const normalized = items.map((i) => ({ ...i, unitPrice: i.unitPrice ?? 0 }));
       const fullNotes = buildFullNotes();
       if (live) {
-        const resErr = await respondSupplierRequest(request.id, normalized, file);
+        const resErr = await respondSupplierRequest(request.id, offeredItems, file);
         if (resErr) {
           toast.error(resErr);
           return;
@@ -289,7 +304,7 @@ export function PortalPriceWizard({
         }
         toast.success("Resposta registrada no banco para conferência de Compras.");
       } else {
-        answerDemoPortalRequest(request, normalized, fullNotes, file);
+        answerDemoPortalRequest(request, offeredItems, fullNotes, file);
         toast.success("Resposta enviada para conferência de Compras.");
       }
       onSaved();

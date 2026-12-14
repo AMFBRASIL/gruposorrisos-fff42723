@@ -55,9 +55,30 @@ export function SupplierOrderDetail({ id, onClose, onContinue }: { id: string; o
     (!!place?.current && workflowAssignee(place.current, ses.user, erp.roles, r.branchId)) ||
     (!!place?.next && workflowAssignee(place.next, ses.user, erp.roles, r.branchId));
   const canMove = !isDraft && (ses.can("compras.gerenciar", r.branchId) || isStageAssignee) && !!place && !place.finished;
-  const items = r.versions.at(-1)?.items ?? r.items;
+  const latestVersion = r.versions.at(-1);
+  const items = latestVersion?.items ?? r.items;
   const supplier = sup.find((s) => s.id === r.supplierId);
-  const totalValue = items.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? getMaterial(i.materialId).cost), 0);
+  const lineDetails = r.items.map((reqItem) => {
+    const response = latestVersion?.items.find((i) => i.materialId === reqItem.materialId);
+    const offeredQty = response?.offeredQty ?? response?.requested ?? (latestVersion ? reqItem.requested : undefined);
+    const offerStatus =
+      offeredQty === undefined
+        ? undefined
+        : offeredQty <= 0
+          ? ("none" as const)
+          : offeredQty < reqItem.requested
+            ? ("partial" as const)
+            : ("full" as const);
+    return {
+      reqItem,
+      response,
+      offeredQty,
+      offerStatus,
+      price: response?.unitPrice ?? reqItem.unitPrice ?? getMaterial(reqItem.materialId).cost,
+      note: response?.note ?? "",
+    };
+  });
+  const totalValue = lineDetails.reduce((sum, line) => sum + (line.offeredQty ?? line.reqItem.requested) * line.price, 0);
 
   const statusProgress: Record<string, number> = {
     rascunho: 0,
@@ -240,29 +261,39 @@ export function SupplierOrderDetail({ id, onClose, onContinue }: { id: string; o
                     ) : (
                       <OrderStageBoard workflow={r.workflow} canAdvance={canMove} busy={busy} askRef={askStage} onAdvance={async (text) => { await advance(text); }} />
                     )}
-                    <ProcurementContext branchId={r.branchId} items={items} excludeId={r.purchaseId ?? r.id} />
+                    <ProcurementContext
+                      branchId={r.branchId}
+                      items={lineDetails.map((line) => ({
+                        materialId: line.reqItem.materialId,
+                        requested: line.offeredQty ?? line.reqItem.requested,
+                        unitPrice: line.price,
+                      }))}
+                      excludeId={r.purchaseId ?? r.id}
+                    />
                     {r.purchaseId && (
                       <Button variant="outline" onClick={() => setTrace(true)}>
                         Consultar compra, entregas e estoque
                       </Button>
                     )}
-                    <OrderFigures lines={items.map((i) => ({ qty: i.requested, price: i.unitPrice ?? getMaterial(i.materialId).cost }))} />
+                    <OrderFigures lines={lineDetails.map((line) => ({ qty: line.offeredQty ?? line.reqItem.requested, price: line.price }))} />
                   </>
                 )}
 
                 {section === "itens" && (
                   <OrderLines
-                    lines={items.map((i) => {
-                      const material = getMaterial(i.materialId);
+                    lines={lineDetails.map(({ reqItem, offeredQty, offerStatus, price, note }) => {
+                      const material = getMaterial(reqItem.materialId);
                       return {
-                        id: i.materialId,
+                        id: reqItem.materialId,
                         name: material.name,
                         code: material.code,
-                        qty: i.requested,
+                        qty: reqItem.requested,
                         unit: material.unit,
-                        available: balanceOf(stock, i.materialId, r.branchId),
-                        price: i.unitPrice ?? material.cost,
-                        note: "",
+                        available: balanceOf(stock, reqItem.materialId, r.branchId),
+                        offeredQty,
+                        offerStatus,
+                        price,
+                        note,
                       };
                     })}
                   />
@@ -332,12 +363,25 @@ export function SupplierOrderDetail({ id, onClose, onContinue }: { id: string; o
                         </summary>
                         <p className="mt-2 text-xs text-muted-foreground">{new Date(v.at).toLocaleString("pt-BR")}</p>
                         {v.notes && <p className="mt-2 whitespace-pre-wrap">{v.notes}</p>}
-                        {v.items.map((item) => (
-                          <div className="flex justify-between gap-2 py-2" key={item.materialId}>
-                            <span>{getMaterial(item.materialId).name}</span>
-                            <span>{brl(item.unitPrice ?? 0)}</span>
-                          </div>
-                        ))}
+                        {v.items.map((item) => {
+                          const orig = r.items.find((x) => x.materialId === item.materialId)?.requested ?? item.requested;
+                          const offered = item.offeredQty ?? item.requested;
+                          const status = offered <= 0 ? "Indisponível" : offered < orig ? "Parcial" : "Completo";
+                          return (
+                            <div className="border-t border-border/60 py-2 first:border-0" key={item.materialId}>
+                              <div className="flex justify-between gap-2">
+                                <span>{getMaterial(item.materialId).name}</span>
+                                <span className="shrink-0 font-medium">{brl(item.unitPrice ?? 0)}</span>
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                                <span>
+                                  Ofertado: {offered}/{orig} · {status}
+                                </span>
+                                {item.note && <span className="whitespace-pre-wrap">{item.note}</span>}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </details>
                     ))}
                   </>

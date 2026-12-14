@@ -194,6 +194,8 @@ export async function ensureProcurement(pool: Pool, log: (message: string) => vo
   `);
   const [fileName] = await pool.query<RowDataPacket[]>("SHOW COLUMNS FROM supplier_responses LIKE 'file_name'");
   if (!fileName.length) await pool.query("ALTER TABLE supplier_responses ADD COLUMN file_name VARCHAR(255) NULL");
+  const [itemNotes] = await pool.query<RowDataPacket[]>("SHOW COLUMNS FROM supplier_response_items LIKE 'notes'");
+  if (!itemNotes.length) await pool.query("ALTER TABLE supplier_response_items ADD COLUMN notes VARCHAR(500) NULL");
 
   const [templates] = await pool.query<RowDataPacket[]>("SELECT kind FROM procurement_workflow_templates");
   if (!templates.length) {

@@ -9,7 +9,8 @@ declare module "fastify" {
   interface FastifyRequest { procurementUser: AuthUser }
 }
 
-const item = z.object({ materialId: z.string().min(1), requested: z.number().positive(), unitPrice: z.number().nonnegative().optional(), supplierCode: z.string().max(60).optional() });
+const item = z.object({ materialId: z.string().min(1), requested: z.number().nonnegative(), unitPrice: z.number().nonnegative().optional(), supplierCode: z.string().max(60).optional(), note: z.string().max(500).optional() });
+const respondItem = z.object({ materialId: z.string().min(1), requested: z.number().nonnegative(), unitPrice: z.number().nonnegative(), supplierCode: z.string().max(60).optional(), note: z.string().max(500).optional() });
 const supplierBody = z.object({
   id: z.string().optional(), name: z.string().trim().min(1).max(200), cnpj: z.string().max(20).default(""), contact: z.string().max(150).default(""),
   email: z.string().max(190).default(""), phone: z.string().max(30).optional(), address: z.string().max(250).optional(), city: z.string().max(100).optional(),
@@ -48,7 +49,7 @@ export function registerProcurementRoutes(procurement: ProcurementService, auth:
       return procurement.saveRequest(request.procurementUser, body, body.send);
     });
     app.post("/requests/:id/respond", async (request) => {
-      const body = parse(z.object({ items: z.array(item).min(1), file: z.string().max(255).optional() }), request.body);
+      const body = parse(z.object({ items: z.array(respondItem).min(1), file: z.string().max(255).optional() }), request.body);
       return procurement.respondRequest(request.procurementUser, (request.params as { id: string }).id, body.items, body.file);
     });
     app.post("/requests/:id/action", async (request) => {

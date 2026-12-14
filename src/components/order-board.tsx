@@ -171,27 +171,79 @@ export function OrderStageBoard({ workflow, onAdvance, canAdvance, askRef, busy 
   );
 }
 
-export type OrderLine = { id: string; name: string; code: string; qty: number; unit: string; available: number; price: number; note: string; approved?: number; picked?: number; shipped?: number; received?: number };
-type SortKey = 'name' | 'qty' | 'available' | 'approved' | 'picked' | 'shipped' | 'received' | 'price' | 'total' | 'note';
+export type OrderLine = {
+  id: string;
+  name: string;
+  code: string;
+  qty: number;
+  unit: string;
+  available: number;
+  price: number;
+  note: string;
+  approved?: number;
+  picked?: number;
+  shipped?: number;
+  received?: number;
+  /** Resposta do fornecedor */
+  offeredQty?: number;
+  offerStatus?: "full" | "partial" | "none";
+};
+type SortKey = "name" | "qty" | "available" | "offered" | "approved" | "picked" | "shipped" | "received" | "price" | "total" | "note";
+
+function offerMeta(status?: OrderLine["offerStatus"]) {
+  if (status === "none") return { label: "Indisponível", row: "bg-destructive/10 hover:bg-destructive/15", badge: "border-destructive/40 text-destructive bg-destructive/10" };
+  if (status === "partial") return { label: "Parcial", row: "bg-amber-500/10 hover:bg-amber-500/15", badge: "border-amber-500/40 text-amber-800 dark:text-amber-200 bg-amber-500/10" };
+  if (status === "full") return { label: "Completo", row: "bg-emerald-500/5 hover:bg-emerald-500/10", badge: "border-emerald-500/40 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10" };
+  return null;
+}
 
 export function OrderLines({ lines, operational = false, control }: { lines: OrderLine[]; operational?: boolean; control?: (line: OrderLine) => ReactNode }) {
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'name', dir: 'asc' });
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "name", dir: "asc" });
+  const hasOffer = lines.some((line) => line.offeredQty !== undefined || line.offerStatus);
   const needle = query.trim().toLowerCase();
   const filtered = lines.filter((line) => !needle || `${line.code} ${line.name} ${line.note}`.toLowerCase().includes(needle));
-  const value = (line: OrderLine, key: SortKey) => key === 'name' ? line.name : key === 'note' ? line.note : key === 'total' ? line.qty * line.price : key === 'approved' ? line.approved ?? 0 : key === 'picked' ? line.picked ?? 0 : key === 'shipped' ? line.shipped ?? 0 : key === 'received' ? line.received ?? 0 : line[key];
-  const rows = [...filtered].sort((a, b) => { const left = value(a, sort.key); const right = value(b, sort.key); const result = typeof left === 'string' ? left.localeCompare(right as string, 'pt-BR') : (left as number) - (right as number); return sort.dir === 'asc' ? result : -result; });
-  const toggle = (key: SortKey) => setSort((current) => ({ key, dir: current.key === key && current.dir === 'asc' ? 'desc' : 'asc' }));
+  const value = (line: OrderLine, key: SortKey) => {
+    if (key === "name") return line.name;
+    if (key === "note") return line.note;
+    if (key === "offered") return line.offeredQty ?? -1;
+    if (key === "total") return (line.offeredQty ?? line.qty) * line.price;
+    if (key === "approved") return line.approved ?? 0;
+    if (key === "picked") return line.picked ?? 0;
+    if (key === "shipped") return line.shipped ?? 0;
+    if (key === "received") return line.received ?? 0;
+    return line[key as keyof OrderLine] as string | number;
+  };
+  const rows = [...filtered].sort((a, b) => {
+    const left = value(a, sort.key);
+    const right = value(b, sort.key);
+    const result = typeof left === "string" ? left.localeCompare(right as string, "pt-BR") : (left as number) - (right as number);
+    return sort.dir === "asc" ? result : -result;
+  });
+  const toggle = (key: SortKey) => setSort((current) => ({ key, dir: current.key === key && current.dir === "asc" ? "desc" : "asc" }));
   const columns: { key: SortKey; label: string; align?: string }[] = [
-    { key: 'name', label: 'Material' },
-    { key: 'qty', label: 'Qtd. solicitada', align: 'text-right' },
-    { key: 'available', label: 'Disponível', align: 'text-right' },
-    ...(operational ? [{ key: 'approved' as const, label: 'Aprov.', align: 'text-right' }, { key: 'picked' as const, label: 'Separ.', align: 'text-right' }, { key: 'shipped' as const, label: 'Exped.', align: 'text-right' }, { key: 'received' as const, label: 'Receb.', align: 'text-right' }] : []),
-    { key: 'price', label: 'Preço unit.', align: 'text-right' },
-    { key: 'total', label: 'Total', align: 'text-right' },
-    { key: 'note', label: 'Observação' },
+    { key: "name", label: "Material" },
+    { key: "qty", label: "Qtd. solicitada", align: "text-right" },
+    ...(hasOffer
+      ? [
+          { key: "offered" as const, label: "Qtd. ofertada", align: "text-right" },
+        ]
+      : [{ key: "available" as const, label: "Disponível", align: "text-right" }]),
+    ...(operational
+      ? [
+          { key: "approved" as const, label: "Aprov.", align: "text-right" },
+          { key: "picked" as const, label: "Separ.", align: "text-right" },
+          { key: "shipped" as const, label: "Exped.", align: "text-right" },
+          { key: "received" as const, label: "Receb.", align: "text-right" },
+        ]
+      : []),
+    { key: "price", label: "Preço unit.", align: "text-right" },
+    { key: "total", label: "Total", align: "text-right" },
+    { key: "note", label: hasOffer ? "Obs. fornecedor" : "Observação" },
   ];
-  const total = rows.reduce((sum, line) => sum + line.qty * line.price, 0);
+  const total = rows.reduce((sum, line) => sum + (line.offeredQty ?? line.qty) * line.price, 0);
+  const partialCount = rows.filter((line) => line.offerStatus === "partial").length;
+  const noneCount = rows.filter((line) => line.offerStatus === "none").length;
   const colSpan = columns.length + (control ? 1 : 0);
   return (
     <section className="flex h-full min-h-0 flex-1 flex-col gap-3">
@@ -199,7 +251,10 @@ export function OrderLines({ lines, operational = false, control }: { lines: Ord
         <div>
           <h3 className="font-semibold">Itens do pedido</h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            {rows.length} de {lines.length} itens · use a barra à direita para rolar
+            {rows.length} de {lines.length} itens
+            {hasOffer && (partialCount > 0 || noneCount > 0)
+              ? ` · ${partialCount} parcial(is) · ${noneCount} indisponível(is)`
+              : " · use a barra à direita para rolar"}
           </p>
         </div>
         <div className="relative w-full sm:w-72">
@@ -208,9 +263,17 @@ export function OrderLines({ lines, operational = false, control }: { lines: Ord
         </div>
       </div>
 
+      {hasOffer && (
+        <div className="flex shrink-0 flex-wrap gap-2 text-[11px]">
+          <span className="inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-emerald-700 dark:text-emerald-300">Completo</span>
+          <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-amber-800 dark:text-amber-200">Parcial</span>
+          <span className="inline-flex items-center rounded-full border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-destructive">Indisponível</span>
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card">
         <div className="scrollbar-visible min-h-0 flex-1 overflow-x-auto overflow-y-scroll">
-          <table className="w-full min-w-[760px] border-separate border-spacing-0 text-sm">
+          <table className="w-full min-w-[860px] border-separate border-spacing-0 text-sm">
             <thead className="sticky top-0 z-10">
               <tr className="bg-muted text-xs text-muted-foreground">
                 {columns.map((column) => (
@@ -225,30 +288,54 @@ export function OrderLines({ lines, operational = false, control }: { lines: Ord
               </tr>
             </thead>
             <tbody>
-              {rows.map((line) => (
-                <tr key={line.id} className="hover:bg-muted/30">
-                  <td className="border-b border-border px-3 py-2">
-                    <div className="font-medium">{line.name}</div>
-                    <div className="text-xs text-muted-foreground">{line.code}</div>
-                  </td>
-                  <td className="border-b border-border px-3 py-2 text-right">
-                    {line.qty} {line.unit}
-                  </td>
-                  <td className="border-b border-border px-3 py-2 text-right">{line.available}</td>
-                  {operational && (
-                    <>
-                      <td className="border-b border-border px-3 py-2 text-right">{line.approved ?? 0}</td>
-                      <td className="border-b border-border px-3 py-2 text-right">{line.picked ?? 0}</td>
-                      <td className="border-b border-border px-3 py-2 text-right">{line.shipped ?? 0}</td>
-                      <td className="border-b border-border px-3 py-2 text-right">{line.received ?? 0}</td>
-                    </>
-                  )}
-                  <td className="border-b border-border px-3 py-2 text-right">{brl(line.price)}</td>
-                  <td className="border-b border-border px-3 py-2 text-right font-medium">{brl(line.qty * line.price)}</td>
-                  <td className="border-b border-border px-3 py-2 text-muted-foreground">{line.note || "Sem observação"}</td>
-                  {control && <td className="border-b border-border px-3 py-2">{control(line)}</td>}
-                </tr>
-              ))}
+              {rows.map((line) => {
+                const offer = offerMeta(line.offerStatus);
+                const lineTotal = (line.offeredQty ?? line.qty) * line.price;
+                return (
+                  <tr key={line.id} className={offer?.row ?? "hover:bg-muted/30"}>
+                    <td className="border-b border-border px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="font-medium">{line.name}</div>
+                        {offer && (
+                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${offer.badge}`}>
+                            {offer.label}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-muted-foreground">{line.code}</div>
+                    </td>
+                    <td className="border-b border-border px-3 py-2 text-right">
+                      {line.qty} {line.unit}
+                    </td>
+                    {hasOffer ? (
+                      <td className="border-b border-border px-3 py-2 text-right font-medium">
+                        {line.offeredQty ?? "—"} {line.unit}
+                        {line.offeredQty !== undefined && line.offeredQty !== line.qty && (
+                          <div className="text-[10px] text-muted-foreground font-normal">
+                            de {line.qty}
+                          </div>
+                        )}
+                      </td>
+                    ) : (
+                      <td className="border-b border-border px-3 py-2 text-right">{line.available}</td>
+                    )}
+                    {operational && (
+                      <>
+                        <td className="border-b border-border px-3 py-2 text-right">{line.approved ?? 0}</td>
+                        <td className="border-b border-border px-3 py-2 text-right">{line.picked ?? 0}</td>
+                        <td className="border-b border-border px-3 py-2 text-right">{line.shipped ?? 0}</td>
+                        <td className="border-b border-border px-3 py-2 text-right">{line.received ?? 0}</td>
+                      </>
+                    )}
+                    <td className="border-b border-border px-3 py-2 text-right">{brl(line.price)}</td>
+                    <td className="border-b border-border px-3 py-2 text-right font-medium">{brl(lineTotal)}</td>
+                    <td className="border-b border-border px-3 py-2 text-muted-foreground whitespace-pre-wrap max-w-[18rem]">
+                      {line.note || "Sem observação"}
+                    </td>
+                    {control && <td className="border-b border-border px-3 py-2">{control(line)}</td>}
+                  </tr>
+                );
+              })}
               {!rows.length && (
                 <tr>
                   <td colSpan={colSpan} className="px-3 py-8 text-center text-muted-foreground">
@@ -264,7 +351,7 @@ export function OrderLines({ lines, operational = false, control }: { lines: Ord
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-muted/40 px-3 py-2.5">
             <span className="text-xs text-muted-foreground">{rows.length} ite{rows.length === 1 ? "m" : "ns"} na lista</span>
             <div className="text-sm">
-              <span className="text-xs text-muted-foreground mr-2">Total</span>
+              <span className="text-xs text-muted-foreground mr-2">{hasOffer ? "Total ofertado" : "Total"}</span>
               <span className="font-semibold text-emerald-600">{brl(total)}</span>
             </div>
           </div>

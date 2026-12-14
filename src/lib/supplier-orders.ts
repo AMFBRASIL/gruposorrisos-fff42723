@@ -9,6 +9,14 @@ import { activateWorkflow, approveWorkflow, commentEvent, resetWorkflow, snapsho
 export type SupplierRequest = { id: string; number: string; branchId: string; supplierId: string; desiredDate: string; priority: string; notes: string; status: 'rascunho' | 'aguardando' | 'resposta' | 'aprovado' | 'correcao'; items: ImportItem[]; file?: string; createdAt: string; purchaseId?: string; workflow?: Workflow; events?: WorkflowEvent[]; versions: { at: string; user: string; file?: string; notes?: string; items: ImportItem[] }[] };
 const event = (action: string, note?: string): WorkflowEvent => ({ at: new Date().toISOString(), userId: currentUser().id, action, note });
 const schema = z.object({ branchId: z.string().min(1), supplierId: z.string().min(1), desiredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), priority: z.enum(['baixa', 'normal', 'alta', 'urgente']), notes: z.string().max(2000), file: z.string().max(255).optional(), items: z.array(z.object({ materialId: z.string().min(1), requested: z.number().finite().positive().max(1e9), unitPrice: z.number().finite().nonnegative().max(1e9).optional(), supplierCode: z.string().max(100).optional() })).min(1).max(2000) });
+const responseItemsSchema = z.array(z.object({
+  materialId: z.string().min(1),
+  requested: z.number().finite().nonnegative().max(1e9),
+  unitPrice: z.number().finite().nonnegative().max(1e9).optional(),
+  supplierCode: z.string().max(100).optional(),
+  note: z.string().max(500).optional(),
+  offeredQty: z.number().finite().nonnegative().max(1e9).optional(),
+})).min(1).max(2000);
 let requests: SupplierRequest[] = [];
 let links: Record<string, Record<string, string>> = {};
 const listeners = new Set<() => void>();
@@ -18,8 +26,15 @@ export const getSupplierLinks = (id: string) => links[id] ?? {};
 export function validateResponse(request: SupplierRequest, items: ImportItem[]) {
   if (!['aguardando', 'resposta', 'correcao'].includes(request.status)) return 'Pedido não está aberto para preços';
   if (items.length !== request.items.length || new Set(items.map(i => i.materialId)).size !== items.length) return 'Informe todos os materiais uma única vez';
-  if (items.some(i => !request.items.some(x => x.materialId === i.materialId) || !Number.isFinite(i.unitPrice) || (i.unitPrice ?? -1) < 0 || !Number.isFinite(i.requested) || i.requested <= 0)) return 'Material, quantidade ou preço inválido';
-  if (items.some(i => i.requested !== request.items.find(x => x.materialId === i.materialId)?.requested)) return 'Quantidade divergente da solicitada';
+  if (items.some((i) => {
+    const orig = request.items.find((x) => x.materialId === i.materialId);
+    return !orig
+      || !Number.isFinite(i.unitPrice)
+      || (i.unitPrice ?? -1) < 0
+      || !Number.isFinite(i.requested)
+      || i.requested < 0
+      || i.requested > orig.requested * 10;
+  })) return 'Material, quantidade oferecida ou preço inválido';
   return null;
 }
 export function saveSupplierRequest(input: z.input<typeof schema>, send: boolean) {
@@ -45,8 +60,19 @@ export function respondSupplierRequest(id: string, items: ImportItem[], file?: s
   const r = requests.find(r => r.id === id); if (!r) return 'Pedido não encontrado';
   if (!can(currentUser(), getErp().roles, 'compras.gerenciar', r.branchId)) return 'Sem permissão para conferir preços';
   const error = validateResponse(r, items); if (error) return error;
-  const safe = schema.shape.items.safeParse(items); if (!safe.success) return 'Dados de resposta inválidos';
-  requests = requests.map(x => x.id === id ? { ...x, status: 'resposta', workflow: x.workflow ? activateWorkflow(x.workflow, { value: items.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? 0), 0), branchId: x.branchId, categories: items.flatMap(i => { const m = materials.find(m => m.id === i.materialId); return m ? [m.category] : []; }) }) : undefined, events: [...(x.events ?? []), event('Preços registrados', file)], versions: [...x.versions, { at: new Date().toISOString(), user: currentUser().name, file, items: safe.data }] } : x);
+  const safe = responseItemsSchema.safeParse(items); if (!safe.success) return 'Dados de resposta inválidos';
+  const versionItems = safe.data.map((item) => {
+    const orig = r.items.find((x) => x.materialId === item.materialId);
+    return {
+      materialId: item.materialId,
+      requested: orig?.requested ?? item.requested,
+      offeredQty: item.offeredQty ?? item.requested,
+      unitPrice: item.unitPrice,
+      supplierCode: item.supplierCode,
+      note: item.note,
+    };
+  });
+  requests = requests.map(x => x.id === id ? { ...x, status: 'resposta', workflow: x.workflow ? activateWorkflow(x.workflow, { value: items.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? 0), 0), branchId: x.branchId, categories: items.flatMap(i => { const m = materials.find(m => m.id === i.materialId); return m ? [m.category] : []; }) }) : undefined, events: [...(x.events ?? []), event('Preços registrados', file)], versions: [...x.versions, { at: new Date().toISOString(), user: currentUser().name, file, items: versionItems }] } : x);
   links = { ...links, [r.supplierId]: { ...links[r.supplierId], ...Object.fromEntries(items.filter(i => i.supplierCode).map(i => [i.supplierCode ?? '', i.materialId])) } };
   emit(); return null;
 }
@@ -55,7 +81,20 @@ export function respondDemoSupplierRequest(id: string, items: ImportItem[], note
   if (!request) return 'Pedido não encontrado';
   const error = validateResponse(request, items);
   if (error) return error;
-  requests = requests.map(r => r.id === id ? { ...r, status: 'resposta', workflow: r.workflow ? activateWorkflow(r.workflow, { value: items.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? 0), 0), branchId: r.branchId, categories: items.flatMap(i => { const m = materials.find(m => m.id === i.materialId); return m ? [m.category] : []; }) }) : undefined, events: [...(r.events ?? []), { at: new Date().toISOString(), userId: 'Fornecedor demonstrativo', action: 'Fornecedor respondeu com preços', note: notes }], versions: [...r.versions, { at: new Date().toISOString(), user: 'Fornecedor demonstrativo', notes, file, items: items.map(i => ({ ...i })) }] } : r);
+  const safe = responseItemsSchema.safeParse(items);
+  if (!safe.success) return 'Dados de resposta inválidos';
+  const versionItems = safe.data.map((item) => {
+    const orig = request.items.find((x) => x.materialId === item.materialId);
+    return {
+      materialId: item.materialId,
+      requested: orig?.requested ?? item.requested,
+      offeredQty: item.offeredQty ?? item.requested,
+      unitPrice: item.unitPrice,
+      supplierCode: item.supplierCode,
+      note: item.note,
+    };
+  });
+  requests = requests.map(r => r.id === id ? { ...r, status: 'resposta', workflow: r.workflow ? activateWorkflow(r.workflow, { value: items.reduce((sum, i) => sum + i.requested * (i.unitPrice ?? 0), 0), branchId: r.branchId, categories: items.flatMap(i => { const m = materials.find(m => m.id === i.materialId); return m ? [m.category] : []; }) }) : undefined, events: [...(r.events ?? []), { at: new Date().toISOString(), userId: 'Fornecedor demonstrativo', action: 'Fornecedor respondeu com preços', note: notes }], versions: [...r.versions, { at: new Date().toISOString(), user: 'Fornecedor demonstrativo', notes, file, items: versionItems }] } : r);
   emit(); return null;
 }
 export function supplierAction(id: string, action: 'send' | 'correction' | 'approve', note = '') {
@@ -80,7 +119,11 @@ export function supplierAction(id: string, action: 'send' | 'correction' | 'appr
         emit(); return null;
       }
     }
-    const error = createRequisition(r.branchId, r.items.map(i => ({ materialId: i.materialId, qty: i.requested })), { supplierId: r.supplierId, prices: Object.fromEntries(latest.items.map(i => [i.materialId, i.unitPrice ?? 0])) });
+    const offerLines = latest.items
+      .map((i) => ({ materialId: i.materialId, qty: i.offeredQty ?? i.requested }))
+      .filter((i) => i.qty > 0);
+    if (!offerLines.length) return 'Nenhum item disponível na resposta do fornecedor';
+    const error = createRequisition(r.branchId, offerLines, { supplierId: r.supplierId, prices: Object.fromEntries(latest.items.map(i => [i.materialId, i.unitPrice ?? 0])) });
     if (error) return error;
     requests = requests.map(x => x.id === id ? { ...x, workflow, status: 'aprovado', purchaseId: getPurchasing().pos[0]?.id, events: [...(x.events ?? []), event('Compra aprovada', note)] } : x);
   } else requests = requests.map(x => x.id === id ? { ...x, status: 'correcao', events: [...(x.events ?? []), event('Correção solicitada', note)] } : x);

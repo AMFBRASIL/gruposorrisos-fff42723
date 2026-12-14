@@ -21,6 +21,7 @@ import {
 } from "@/lib/procurement-live";
 import type { Order, OrderStatus } from "@/lib/orders";
 import type { SupplierRequest } from "@/lib/supplier-orders";
+import { offeredLineValue } from "@/lib/order-csv";
 import { getMaterial, brl, useStock } from "@/lib/stock-live";
 import { stageCursor, stepColor } from "@/lib/order-workflow";
 import {
@@ -40,7 +41,11 @@ export const Route = createFileRoute("/pedidos")({
 });
 
 const orderValue = (o: Order) => o.items.reduce((a, i) => a + i.requested * getMaterial(i.materialId).cost, 0);
-const requestValue = (r: SupplierRequest) => (r.versions.at(-1)?.items ?? r.items).reduce((a, i) => a + i.requested * (i.unitPrice ?? getMaterial(i.materialId).cost), 0);
+const requestValue = (r: SupplierRequest) =>
+  (r.versions.at(-1)?.items ?? r.items).reduce(
+    (a, i) => a + offeredLineValue(i, getMaterial(i.materialId).cost),
+    0,
+  );
 const fmt = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
 
 const statusTone: Partial<Record<OrderStatus, string>> = {

@@ -6,7 +6,25 @@ export const CSV_MAX_BYTES = 5 * 1024 * 1024;
 export const CSV_MAX_ROWS = 2000;
 export type CsvField = 'code' | 'barcode' | 'name' | 'unit' | 'qty' | 'price';
 export type CsvMapping = Record<CsvField, string>;
-export type ImportItem = { materialId: string; requested: number; unitPrice?: number; supplierCode?: string };
+export type ImportItem = {
+  materialId: string;
+  requested: number;
+  /** Quantidade oferecida pelo fornecedor (pode ser parcial ou zero). */
+  offeredQty?: number;
+  unitPrice?: number;
+  supplierCode?: string;
+  note?: string;
+};
+
+/** Qtd. efetiva da proposta (ofertada; cai no solicitado se ainda não houver resposta parcial). */
+export const offeredLineQty = (item: Pick<ImportItem, "requested" | "offeredQty">) =>
+  item.offeredQty ?? item.requested;
+
+/** Valor da linha na proposta: qtd. ofertada × preço. */
+export const offeredLineValue = (
+  item: Pick<ImportItem, "requested" | "offeredQty" | "unitPrice">,
+  fallbackPrice = 0,
+) => offeredLineQty(item) * (item.unitPrice ?? fallbackPrice);
 export type MatchCandidate = { id: string; code: string; name: string; score: number };
 export type MatchRow = {
   line: number;
