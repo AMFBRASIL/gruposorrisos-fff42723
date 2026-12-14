@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { selectCls } from "@/components/erp-wizard";
 import { parseNfeXml, type ParsedNfe } from "@/lib/nfe-xml";
+import { tryUploadStorageFile } from "@/lib/storage";
 import { materials, clinics, brl, registerMovements, addLot, useStockSession } from "@/lib/stock-live";
 
 const HERO_SVG = `url("data:image/svg+xml,${encodeURIComponent(
@@ -26,6 +27,7 @@ export function NfeImportSheet({
   const visibleClinics = clinics.filter((c) => ses.visible.includes(c.id));
   const [branchId, setBranchId] = useState(defaultBranchId || visibleClinics[0]?.id || "");
   const [parsed, setParsed] = useState<ParsedNfe | null>(null);
+  const [xmlFile, setXmlFile] = useState<File | null>(null);
   const [mapping, setMapping] = useState<Record<number, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -35,6 +37,7 @@ export function NfeImportSheet({
       const text = await file.text();
       const result = parseNfeXml(text, materials);
       setParsed(result);
+      setXmlFile(file);
       setMapping(Object.fromEntries(result.items.map((item) => [item.index, item.matchedMaterialId])));
       toast.success(`NF-e ${result.number} lida com ${result.items.length} item(ns)`);
     } catch (err) {
@@ -69,6 +72,11 @@ export function NfeImportSheet({
             qty: item.qty,
           });
         }
+      }
+
+      if (xmlFile) {
+        const archived = await tryUploadStorageFile("nfe", xmlFile, `nfe-${parsed.number}.xml`);
+        if (archived) toast.message(`XML arquivado no storage (${archived.provider}).`);
       }
 
       toast.success(`Entrada de ${linkedItems.length} item(ns) da NF-e ${parsed.number} registrada!`);

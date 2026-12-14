@@ -21,6 +21,8 @@ import { MailService } from "./modules/mail/mail.service.js";
 import { SettingsRepository } from "./modules/settings/settings.repository.js";
 import { registerSettingsRoutes } from "./modules/settings/settings.routes.js";
 import { SettingsService } from "./modules/settings/settings.service.js";
+import { StorageService } from "./modules/storage/storage.service.js";
+import { registerStorageRoutes } from "./modules/storage/storage.routes.js";
 import { WorkRepository } from "./modules/work/work.repository.js";
 import { registerWorkRoutes } from "./modules/work/work.routes.js";
 import { WorkspaceRepository } from "./modules/workspace/workspace.repository.js";
@@ -67,6 +69,7 @@ export async function buildApp(env: Env, pool: Pool) {
   const authRepository = new AuthRepository(pool);
   const settingsRepository = new SettingsRepository(pool, env.JWT_SECRET);
   const mail = new MailService(settingsRepository);
+  const storage = new StorageService(settingsRepository);
   const settings = new SettingsService(settingsRepository, mail);
   const auth = new AuthService(authRepository, new TokenService(env), {
     accessTtlSeconds: (userId) => settingsRepository.sessionMinutes(userId),
@@ -136,6 +139,7 @@ export async function buildApp(env: Env, pool: Pool) {
   await app.register(registerStockRoutes(stock, auth), { prefix: "/api/stock" });
   await app.register(registerProcurementRoutes(procurement, auth), { prefix: "/api/procurement" });
   await app.register(registerSettingsRoutes(settings, auth), { prefix: "/api/settings" });
+  await app.register(registerStorageRoutes(storage, auth), { prefix: "/api/storage" });
   await app.register(registerBranchRoutes(branches, auth), { prefix: "/api/branches" });
   await app.register(registerWorkRoutes(new WorkRepository(pool), auth), { prefix: "/api/work" });
   await app.register(registerWorkspaceRoutes(new WorkspaceRepository(pool), auth), { prefix: "/api/workspace" });

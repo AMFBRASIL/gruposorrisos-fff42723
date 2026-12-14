@@ -9,6 +9,7 @@ import { parseCsv, reconcileCsv, downloadCsv, exportCsv, type CsvMapping, type I
 import { brl, materials } from "@/lib/stock-live";
 import type { Material } from "@/lib/stock";
 import { normalize } from "@/lib/order-csv";
+import { tryUploadStorageFile } from "@/lib/storage";
 
 const EMPTY_LINKS: Record<string, string> = {};
 
@@ -177,6 +178,9 @@ export function OrderCsvImport({
       setHeaders(parsed.headers);
       setMapping(parsed.mapping);
       setData(parsed.data);
+      void tryUploadStorageFile("anexosPedidos", f).then((archived) => {
+        if (archived) toast.message(`CSV arquivado no storage (${archived.provider}).`);
+      });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível ler o CSV");
     }

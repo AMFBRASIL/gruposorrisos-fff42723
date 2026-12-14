@@ -6,7 +6,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/modules/auth/password.test.ts src/modules/directory/directory.rules.test.ts src/modules/stock/stock.rules.test.ts src/modules/mail/mail.rules.test.ts src/modules/settings/settings.rules.test.ts"
+    "test": "tsx --test src/modules/auth/password.test.ts src/modules/directory/directory.rules.test.ts src/modules/stock/stock.rules.test.ts src/modules/mail/mail.rules.test.ts src/modules/settings/settings.rules.test.ts src/modules/storage/storage.rules.test.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",

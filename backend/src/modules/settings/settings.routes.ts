@@ -30,7 +30,7 @@ export function registerSettingsRoutes(settings: SettingsService, auth: AuthServ
       const parsed = draftBody.safeParse(request.body ?? {});
       if (!parsed.success) throw new AppError(400, "VALIDATION", "Dados de configuração inválidos.");
       const draft = parsed.data;
-      if (Object.keys(draft.values).length > 40 || Object.keys(draft.selections).length > 20) {
+      if (Object.keys(draft.values).length > 80 || Object.keys(draft.selections).length > 30 || Object.keys(draft.toggles).length > 40) {
         throw new AppError(400, "VALIDATION", "Dados de configuração inválidos.");
       }
       return settings.save(request.settingsUser, draft.module, draft, request.ip?.slice(0, 45) ?? null);
@@ -46,6 +46,21 @@ export function registerSettingsRoutes(settings: SettingsService, auth: AuthServ
       const parsed = schema.safeParse(request.body ?? {});
       if (!parsed.success) throw new AppError(400, "VALIDATION", parsed.error.issues[0]?.message ?? "Dados inválidos.");
       return settings.testEmail(request.settingsUser, parsed.data.to, {
+        selections: parsed.data.selections,
+        values: parsed.data.values,
+        toggles: parsed.data.toggles,
+      });
+    });
+
+    app.post("/storage/test", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
+      const schema = z.object({
+        selections: z.record(z.string(), z.string()).optional().default({}),
+        values: z.record(z.string(), z.string()).optional().default({}),
+        toggles: z.record(z.string(), z.boolean()).optional().default({}),
+      });
+      const parsed = schema.safeParse(request.body ?? {});
+      if (!parsed.success) throw new AppError(400, "VALIDATION", parsed.error.issues[0]?.message ?? "Dados inválidos.");
+      return settings.testStorage(request.settingsUser, {
         selections: parsed.data.selections,
         values: parsed.data.values,
         toggles: parsed.data.toggles,

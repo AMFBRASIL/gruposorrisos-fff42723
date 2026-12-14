@@ -517,6 +517,7 @@ export type DocumentStatus = "rascunho" | "revisao" | "aguardando_assinatura" | 
 
 export interface DocumentVersion {
   id: string; version: number; createdAt: string; createdBy: string; note?: string; size: string;
+  storageKey?: string; fileName?: string;
 }
 export interface DocumentSignatory {
   id: string; name: string; email: string; role: string;

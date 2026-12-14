@@ -1,6 +1,10 @@
 export const SETTINGS_MODULES = [
   "perfil", "aparencia", "notificacoes", "idioma", "equipe", "kanban", "automacoes", "atividades",
-  "email", "integracoes", "ia", "api", "seguranca", "privacidade", "backup",
+  "email", "storage", "integracoes", "ia", "api", "seguranca", "privacidade", "backup",
+] as const;
+
+export const STORAGE_PROVIDERS = [
+  "s3", "r2", "spaces", "wasabi", "b2", "minio", "gcs", "azure", "dropbox", "gdrive", "onedrive", "box", "local",
 ] as const;
 
 export type SettingsModule = (typeof SETTINGS_MODULES)[number];

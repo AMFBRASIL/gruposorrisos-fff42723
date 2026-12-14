@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { menuGroups, ACCESS_PAGES } from "@/lib/menu-pages";
 import { useAccessProfiles, accessProfilesStore, useUserProfiles, type AccessProfile } from "@/lib/store";
+import { CreateProfileWizard } from "@/components/create-profile-wizard";
 
 export const Route = createFileRoute("/perfis")({
   head: () => ({ meta: [
@@ -34,21 +35,21 @@ function ProfilesPage() {
   const profiles = useAccessProfiles();
   const members = useUserProfiles();
   const [selectedId, setSelectedId] = useState<string | null>(profiles[0]?.id ?? null);
-  const [creating, setCreating] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [area, setArea] = useState<string>(menuGroups[0]?.label ?? "");
 
   useEffect(() => {
-    if (!creating && !selectedId && profiles[0]) setSelectedId(profiles[0].id);
-  }, [creating, profiles, selectedId]);
+    if (!selectedId && profiles[0]) setSelectedId(profiles[0].id);
+  }, [profiles, selectedId]);
 
-  const selected = creating ? null : profiles.find((profile) => profile.id === selectedId) ?? null;
+  const selected = profiles.find((profile) => profile.id === selectedId) ?? null;
   const membersOf = (profile: AccessProfile) => members.filter((member) => member.profileId === profile.id || member.role === profile.name).length;
   const opened = (profile: AccessProfile) => ACCESS_PAGES.filter((page) => profile.access[page]).length;
 
   return (
     <AppShell title="Perfis de Acesso" subtitle="Quem pode abrir cada tela do sistema" primaryAction={
-      <Button size="sm" className="hidden sm:inline-flex" onClick={() => setCreating(true)}>
+      <Button size="sm" className="hidden sm:inline-flex" onClick={() => setWizardOpen(true)}>
         <Plus className="h-4 w-4 mr-1" /> Novo Perfil
       </Button>
     }>
@@ -60,12 +61,12 @@ function ProfilesPage() {
           </div>
           <div className="space-y-1 flex-1 min-h-0 overflow-y-auto pr-1">
             {profiles.map((profile) => {
-              const active = !creating && profile.id === selectedId;
+              const active = profile.id === selectedId;
               const count = membersOf(profile);
               return (
                 <button
                   key={profile.id} type="button"
-                  onClick={() => { setCreating(false); setSelectedId(profile.id); }}
+                  onClick={() => setSelectedId(profile.id)}
                   className={`w-full flex items-center gap-3 rounded-xl p-2.5 text-left transition-all ${
                     active ? "bg-primary/10 ring-1 ring-primary" : "hover:bg-muted/60"
                   }`}
@@ -81,35 +82,38 @@ function ProfilesPage() {
               );
             })}
           </div>
-          <Button variant="outline" size="sm" className="w-full mt-3" onClick={() => setCreating(true)}>
+          <Button variant="outline" size="sm" className="w-full mt-3" onClick={() => setWizardOpen(true)}>
             <Plus className="h-3.5 w-3.5" /> Novo Perfil
           </Button>
         </Card>
 
         <div className="min-h-0 min-w-0 flex flex-col gap-3 lg:h-full">
           <ProfileEditor
-            key={creating ? "new" : selected?.id ?? "none"}
+            key={selected?.id ?? "none"}
             profile={selected}
             members={selected ? membersOf(selected) : 0}
             pages={selected ? opened(selected) : 0}
-            onSaved={(id) => { setCreating(false); setSelectedId(id); }}
-            onCancel={creating ? () => setCreating(false) : undefined}
+            onSaved={(id) => setSelectedId(id)}
           />
           <PageAccess profile={selected} query={query} onQuery={setQuery} area={area} onArea={setArea} />
         </div>
       </div>
+
+      <CreateProfileWizard
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onCreated={(id) => setSelectedId(id)}
+      />
     </AppShell>
   );
 }
 
-function ProfileEditor({ profile, members, pages, onSaved, onCancel }: {
+function ProfileEditor({ profile, members, pages, onSaved }: {
   profile: AccessProfile | null;
   members: number;
   pages: number;
   onSaved: (id: string) => void;
-  onCancel?: () => void;
 }) {
-  const isNew = !profile;
   const [name, setName] = useState(profile?.name ?? "");
   const [description, setDescription] = useState(profile?.description ?? "");
   const [color, setColor] = useState(profile?.color ?? COLORS[0]);
@@ -117,28 +121,31 @@ function ProfileEditor({ profile, members, pages, onSaved, onCancel }: {
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
-    if (!name.trim() || saving) return;
-    const data = { name: name.trim(), description: description.trim(), color };
+    if (!profile || !name.trim() || saving) return;
     setSaving(true);
     try {
-      if (isNew) {
-        const id = await accessProfilesStore.addProfile({
-          id: "", ...data,
-          access: Object.fromEntries(ACCESS_PAGES.map((page) => [page, true])),
-        });
-        onSaved(id);
-      } else {
-        await accessProfilesStore.updateProfile(profile.id, data);
-        onSaved(profile.id);
-        setSaved(true);
-        setTimeout(() => setSaved(false), 2000);
-      }
+      await accessProfilesStore.updateProfile(profile.id, {
+        name: name.trim(),
+        description: description.trim(),
+        color,
+      });
+      onSaved(profile.id);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Não foi possível salvar o perfil.");
     } finally {
       setSaving(false);
     }
   };
+
+  if (!profile) {
+    return (
+      <Card className="p-8 shrink-0 text-center text-sm text-muted-foreground">
+        Selecione um perfil à esquerda ou crie um novo pelo botão Novo Perfil.
+      </Card>
+    );
+  }
 
   return (
     <Card className="p-4 shrink-0">
@@ -165,17 +172,13 @@ function ProfileEditor({ profile, members, pages, onSaved, onCancel }: {
             />
           ))}
         </div>
-        {!isNew && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground whitespace-nowrap">
-            <Users className="h-3.5 w-3.5" /> {members} {members === 1 ? "membro" : "membros"} · {pages}/{ACCESS_PAGES.length}
-          </div>
-        )}
-        {onCancel && <Button variant="ghost" size="sm" onClick={onCancel}>Cancelar</Button>}
+        <div className="flex items-center gap-2 text-xs text-muted-foreground whitespace-nowrap">
+          <Users className="h-3.5 w-3.5" /> {members} {members === 1 ? "membro" : "membros"} · {pages}/{ACCESS_PAGES.length}
+        </div>
         <Button size="sm" onClick={() => void save()} disabled={!name.trim() || saving}>
-          {isNew ? <Plus className="h-4 w-4" /> : <Save className="h-4 w-4" />} {isNew ? "Criar perfil" : saved ? "Salvo" : "Salvar"}
+          <Save className="h-4 w-4" /> {saved ? "Salvo" : "Salvar"}
         </Button>
       </div>
-      {isNew && <p className="mt-2 text-xs text-muted-foreground">O perfil nasce com todas as telas liberadas.</p>}
     </Card>
   );
 }
@@ -248,7 +251,7 @@ function PageAccess({ profile, query, onQuery, area, onArea }: {
         {!profile ? (
           <div className="rounded-xl border border-dashed p-8 text-center">
             <ShieldCheck className="h-8 w-8 mx-auto text-muted-foreground/50" />
-            <p className="mt-3 text-sm text-muted-foreground">Salve o perfil para configurar as telas.</p>
+            <p className="mt-3 text-sm text-muted-foreground">Selecione um perfil para configurar as telas.</p>
           </div>
         ) : visible.length === 0 ? (
           <p className="text-sm text-muted-foreground py-8 text-center">Nenhuma tela encontrada para “{query}”.</p>

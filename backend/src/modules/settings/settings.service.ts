@@ -3,7 +3,7 @@ import type { AuthUser } from "../auth/auth.types.js";
 import { isMailProvider, smtpSecurity } from "../mail/mail.rules.js";
 import type { MailService } from "../mail/mail.service.js";
 import { MailDeliveryError, type ActiveMail } from "../mail/mail.types.js";
-import { blankSecret, clampInt, domainAllowed, isAccountModule, isSettingsModule, normalizeDomain, oneOf, parseClock } from "./settings.rules.js";
+import { blankSecret, clampInt, domainAllowed, isAccountModule, isSettingsModule, normalizeDomain, oneOf, parseClock, STORAGE_PROVIDERS } from "./settings.rules.js";
 import type { SettingsRepository } from "./settings.repository.js";
 import type { MailBundle, SettingsDraft } from "./settings.types.js";
 
@@ -69,6 +69,7 @@ export class SettingsService {
       if (module === "atividades") return await this.saveActivity(user, draft, ip);
       if (module === "ia") return await this.saveAi(user, draft, ip);
       if (module === "backup") return await this.saveBackup(user, draft, ip);
+      if (module === "storage") return await this.saveStorage(user, draft, ip);
       if (module === "integracoes") return await this.saveIntegration(user, draft, ip);
       if (module === "api") return await this.saveToken(user, draft, ip);
       return await this.saveEmail(user, draft, ip);
@@ -269,6 +270,117 @@ export class SettingsService {
       horario: parseClock(draft.values.horario || "03:00"),
     }, ip);
     return { notice: "Agenda de backup registrada." };
+  }
+
+  private mergeStorageDraft(draft: SettingsDraft) {
+    const provedor = oneOf(draft.selections.provedor, STORAGE_PROVIDERS, "s3");
+    return this.repository.readStorageBundle().then((current) => {
+      const nextSecrets = { ...current.secrets };
+      const previous = nextSecrets[provedor] ?? {};
+      const slot: Record<string, string> = { ...previous };
+      const assign = (key: string, raw?: string) => {
+        if (!blankSecret(raw)) slot[key] = raw!.trim();
+      };
+      assign("accessKey", draft.values.accessKey);
+      assign("secretKey", draft.values.secretKey);
+      assign("token", draft.values.token);
+      assign("refreshToken", draft.values.refreshToken);
+      assign("clientId", draft.values.clientId);
+      assign("clientSecret", draft.values.clientSecret);
+      assign("accountKey", draft.values.accountKey);
+      assign("connectionString", draft.values.connectionString);
+      nextSecrets[provedor] = slot;
+
+      const publicConfig = {
+        endpoint: (draft.values.endpoint ?? "").trim(),
+        region: (draft.values.region ?? "").trim() || "us-east-1",
+        bucket: (draft.values.bucket ?? "").trim(),
+        prefix: (draft.values.prefix ?? "").trim() || "gruposorrisos/",
+        publicUrl: (draft.values.publicUrl ?? "").trim(),
+        projectId: (draft.values.projectId ?? "").trim(),
+        container: (draft.values.container ?? "").trim(),
+        accountName: (draft.values.accountName ?? "").trim(),
+        rootPath: (draft.values.rootPath ?? "").trim(),
+        clientId: (draft.values.clientId ?? slot.clientId ?? "").trim(),
+        publico: checked(draft.toggles.publico, false),
+        criptografia: checked(draft.toggles.criptografia, true),
+        versionamento: checked(draft.toggles.versionamento, false),
+        anexosPedidos: checked(draft.toggles.anexosPedidos, true),
+        nfe: checked(draft.toggles.nfe, true),
+        inventario: checked(draft.toggles.inventario, true),
+        documentos: checked(draft.toggles.documentos, true),
+        avatares: checked(draft.toggles.avatares, false),
+        backup: checked(draft.toggles.backup, false),
+      };
+
+      if (provedor === "local") {
+        if (!publicConfig.rootPath) throw new AppError(400, "VALIDATION", "Informe o caminho raiz do storage local.");
+      } else if (provedor === "azure") {
+        if (!publicConfig.container) throw new AppError(400, "VALIDATION", "Informe o container do Azure Blob.");
+        if (!slot.accountKey && !slot.connectionString) {
+          throw new AppError(400, "VALIDATION", "Informe a account key ou connection string do Azure.");
+        }
+      } else if (["dropbox", "gdrive", "onedrive", "box"].includes(provedor)) {
+        if (!slot.token && !slot.refreshToken && !slot.clientSecret) {
+          throw new AppError(400, "VALIDATION", "Informe token, refresh token ou client secret do provedor.");
+        }
+      } else if (provedor === "gcs") {
+        if (!slot.token && !slot.clientSecret) {
+          throw new AppError(400, "VALIDATION", "Informe o token ou client secret do Google Cloud Storage.");
+        }
+      } else {
+        if (!publicConfig.bucket) throw new AppError(400, "VALIDATION", "Informe o bucket do storage.");
+        if (!slot.accessKey || !slot.secretKey) {
+          throw new AppError(400, "VALIDATION", "Informe Access Key e Secret Key do storage.");
+        }
+      }
+
+      return {
+        provedor,
+        public: publicConfig,
+        secrets: nextSecrets,
+        slot,
+        ativo: checked(draft.toggles.ativo, false),
+      };
+    });
+  }
+
+  private async saveStorage(user: AuthUser, draft: SettingsDraft, ip: string | null) {
+    const next = await this.mergeStorageDraft(draft);
+    await this.repository.writeStorage(user.id, {
+      provedor: next.provedor,
+      public: next.public,
+      secrets: next.secrets,
+      ativo: next.ativo,
+    }, ip);
+    return { notice: "Configuração de storage salva." };
+  }
+
+  async testStorage(user: AuthUser, draft: SettingsDraft) {
+    this.assertManager(user);
+    const { probeStorage } = await import("./storage-probe.js");
+    const next = await this.mergeStorageDraft(draft);
+    const result = await probeStorage({
+      provedor: next.provedor,
+      endpoint: String(next.public.endpoint ?? ""),
+      region: String(next.public.region ?? ""),
+      bucket: String(next.public.bucket ?? ""),
+      prefix: String(next.public.prefix ?? ""),
+      publicUrl: String(next.public.publicUrl ?? ""),
+      projectId: String(next.public.projectId ?? ""),
+      container: String(next.public.container ?? ""),
+      accountName: String(next.public.accountName ?? ""),
+      rootPath: String(next.public.rootPath ?? ""),
+      clientId: String(next.public.clientId ?? next.slot.clientId ?? ""),
+      accessKey: next.slot.accessKey ?? "",
+      secretKey: next.slot.secretKey ?? "",
+      token: next.slot.token ?? "",
+      refreshToken: next.slot.refreshToken ?? "",
+      clientSecret: next.slot.clientSecret ?? "",
+      accountKey: next.slot.accountKey ?? "",
+      connectionString: next.slot.connectionString ?? "",
+    });
+    return result;
   }
 
   private async saveIntegration(user: AuthUser, draft: SettingsDraft, ip: string | null) {

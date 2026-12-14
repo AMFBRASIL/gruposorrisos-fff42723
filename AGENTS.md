@@ -18,3 +18,4 @@
 
 - Procurement rules and analytics are pure functions in procurement-rules.ts and procurement-overview.ts; in-memory budget commitments gate final approval and receipt validation before any stock mutation, so partial/damaged deliveries cannot inflate inventory.
 - Procurement pages derive scoped live data from existing stores; linked purchase traces use supplier purchaseId and exact movement reasons to avoid unrelated stock entries.
+- File storage is a system-wide StorageService (backend/modules/storage) driven by Configurações → Storage e Documentos; screens upload/download only via `/api/storage` and `src/lib/storage.ts`, never ad-hoc S3/local paths.

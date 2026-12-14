@@ -27,7 +27,20 @@ function AdvancedStockPage() {
   const feedback = (e: string | null, msg: string) => e ? toast.error(e) : toast.success(msg);
   return <AppShell title="Inteligência de Estoque" subtitle="Abastecimento · Consumo clínico · Governança" primaryAction={<Button onClick={() => setModal('consumo')} disabled={!ses.can('estoque.movimentar')}><Plus className="h-4 w-4 mr-2" />Registrar procedimentos</Button>}>
     <div className="p-4 md:p-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3"><Badge variant="outline">Operação de demonstração · 12/11/2026</Badge><Button variant="outline" disabled={!ses.can('estoque.ajustar')} onClick={() => setModal('policy')}><Settings className="h-4 w-4 mr-2" />Políticas de estoque</Button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+        <div className="min-w-0">
+          <div className="text-sm font-semibold">Processos operacionais</div>
+          <p className="text-xs text-muted-foreground mt-0.5">Reposição, consumo clínico e políticas abrem em painel lateral para conferência antes de aplicar.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={!ses.can('estoque.ajustar')} onClick={() => setModal('policy')}>
+            <Settings className="h-4 w-4 mr-2" />Políticas de estoque
+          </Button>
+          <Button variant="outline" disabled={!ses.can('estoque.movimentar')} onClick={() => setModal('consumo')}>
+            <Stethoscope className="h-4 w-4 mr-2" />Consumo clínico
+          </Button>
+        </div>
+      </div>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3"><StockStat icon={Package} label="Reposições sugeridas" value={replenishments.length} tone="warning" /><StockStat icon={TrendingUp} label="Cobertura menor que 7 dias" value={rows.filter(r => r.coverage !== null && r.coverage < 7).length} tone="destructive" /><StockStat icon={Wallet} label="Sem consumo (30 dias)" value={brl(rows.filter(r => r.idle).reduce((v, r) => v + r.qty * r.material.cost, 0))} /><StockStat icon={ShieldCheck} label="Ajustes aguardando revisão" value={adjustments.filter(x => x.status === 'pendente').length} tone="info" /></div>
       <Tabs value={tab} onValueChange={setTab}><TabsList className="flex flex-wrap h-auto justify-start gap-1"><TabsTrigger value="reposicao">Reposição</TabsTrigger><TabsTrigger value="analise">Cobertura & ABC</TabsTrigger><TabsTrigger value="procedimentos">Procedimentos</TabsTrigger><TabsTrigger value="aprovacoes">Aprovações</TabsTrigger><TabsTrigger value="alertas">Alertas & Resumos</TabsTrigger></TabsList>
         <TabsContent value="reposicao" className="space-y-4 pt-3"><div className="flex flex-wrap justify-between gap-3"><h2 className="font-semibold">Plano de abastecimento</h2><div className="flex gap-3 text-sm"><Link to="/pedidos" className="text-primary">Pedidos</Link><Link to="/compras" className="text-primary">Compras</Link></div></div>

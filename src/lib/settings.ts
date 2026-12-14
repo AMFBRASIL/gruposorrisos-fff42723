@@ -47,6 +47,32 @@ export type SettingsSnapshot = {
     senhaCadastrada?: boolean;
   };
   integrations: { active: number; items: { servico: string; url: string; configured: boolean }[] };
+  storage: {
+    provedor: string;
+    endpoint: string;
+    region: string;
+    bucket: string;
+    prefix: string;
+    publicUrl: string;
+    projectId: string;
+    container: string;
+    accountName: string;
+    rootPath: string;
+    clientId: string;
+    ativo: boolean;
+    publico: boolean;
+    criptografia: boolean;
+    versionamento: boolean;
+    anexosPedidos: boolean;
+    nfe: boolean;
+    inventario: boolean;
+    documentos: boolean;
+    avatares: boolean;
+    backup: boolean;
+    chaveCadastrada?: string;
+    segredoCadastrado?: boolean;
+    tokenCadastrado?: boolean;
+  };
   ai: { modo: string; assistente: boolean; priorizacao: boolean; resumos: boolean };
   backup: { frequencia: string; dias: string; horario: string };
   api: { ambiente: string; nome: string };
@@ -111,6 +137,13 @@ export async function testEmailSettings(to: string, draft: SettingsDraft) {
   return authed<{ ok: boolean; status: string; notice: string; error: string | null }>("/api/settings/email/test", {
     method: "POST",
     body: JSON.stringify({ to, ...draft }),
+  });
+}
+
+export async function testStorageSettings(draft: SettingsDraft) {
+  return authed<{ ok: boolean; notice: string; error: string | null }>("/api/settings/storage/test", {
+    method: "POST",
+    body: JSON.stringify(draft),
   });
 }
 
@@ -240,6 +273,36 @@ export function wizardSeed(module: string, current: SettingsSnapshot): SettingsS
       remetente: current.email.remetente,
       senha: "",
     };
+  }
+  if (module === "storage" && current.storage) {
+    selections.provedor = current.storage.provedor || "s3";
+    Object.assign(values, {
+      endpoint: current.storage.endpoint || "",
+      region: current.storage.region || "us-east-1",
+      bucket: current.storage.bucket || "",
+      prefix: current.storage.prefix || "gruposorrisos/",
+      publicUrl: current.storage.publicUrl || "",
+      projectId: current.storage.projectId || "",
+      container: current.storage.container || "",
+      accountName: current.storage.accountName || "",
+      rootPath: current.storage.rootPath || "",
+      clientId: current.storage.clientId || "",
+      chaveCadastrada: current.storage.chaveCadastrada || "",
+      segredoCadastrado: current.storage.segredoCadastrado ? "1" : "",
+      tokenCadastrado: current.storage.tokenCadastrado ? "1" : "",
+    });
+    Object.assign(toggles, {
+      ativo: current.storage.ativo ?? false,
+      publico: current.storage.publico ?? false,
+      criptografia: current.storage.criptografia ?? true,
+      versionamento: current.storage.versionamento ?? false,
+      anexosPedidos: current.storage.anexosPedidos ?? true,
+      nfe: current.storage.nfe ?? true,
+      inventario: current.storage.inventario ?? true,
+      documentos: current.storage.documentos ?? true,
+      avatares: current.storage.avatares ?? false,
+      backup: current.storage.backup ?? false,
+    });
   }
   if (module === "integracoes") {
     for (const item of current.integrations.items) presets[item.servico] = { url: item.url, token: "", segredo: "" };

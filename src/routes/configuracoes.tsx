@@ -5,11 +5,12 @@ import { AppShell } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import {
   User, Bell, Mail, Plug, Activity, LayoutGrid, Shield, Palette,
-  Users, KeyRound, Database, Sparkles, ChevronRight, Zap, Eye, Languages, GitBranch,
+  Users, KeyRound, Database, Sparkles, ChevronRight, Zap, Eye, Languages, GitBranch, HardDrive,
 } from "lucide-react";
 import { SettingsWizard, SETTINGS_WIZARDS } from "@/components/settings-wizard";
 import { EmailSettingsSheet } from "@/components/email-settings-sheet";
 import { KanbanSettingsSheet } from "@/components/kanban-settings-sheet";
+import { StorageSettingsSheet } from "@/components/storage-settings-sheet";
 import { OrderWorkflowDialog } from "@/components/order-workflow";
 import { ApiError } from "@/lib/api";
 import { reloadSessionUser } from "@/lib/auth";
@@ -31,7 +32,7 @@ export const Route = createFileRoute("/configuracoes")({
 type SectionId =
   | "perfil" | "aparencia" | "notificacoes" | "email" | "integracoes"
   | "atividades" | "kanban" | "automacoes" | "equipe" | "seguranca"
-  | "privacidade" | "api" | "backup" | "idioma" | "ia";
+  | "privacidade" | "api" | "backup" | "idioma" | "ia" | "storage";
 
 type Section = {
   id: SectionId;
@@ -54,6 +55,7 @@ const SECTIONS: Section[] = [
   { id: "atividades",   title: "Atividades",        desc: "Histórico, logs e timeline de eventos",        icon: Activity,   group: "Workspace" },
 
   { id: "email",        title: "E-mail",            desc: "Envio por API ou SMTP, assinatura e digests",  icon: Mail,       group: "Plataforma" },
+  { id: "storage",      title: "Storage e Documentos", desc: "S3, Dropbox, Drive e chaves de arquivos", icon: HardDrive,  badge: "Novo", group: "Plataforma" },
   { id: "integracoes",  title: "Integrações",       desc: "Slack, Google, GitHub, WhatsApp e mais",       icon: Plug,       badge: "8 ativas", group: "Plataforma" },
   { id: "ia",           title: "IA & Sugestões",    desc: "Assistente, priorização e resumos",            icon: Sparkles,   badge: "Novo", group: "Plataforma" },
   { id: "api",          title: "API & Webhooks",    desc: "Tokens de acesso e endpoints",                 icon: KeyRound,   group: "Plataforma" },
@@ -170,6 +172,14 @@ function SettingsPage() {
           onSave={(payload) => saveModule("email", payload)}
         />
       )}
+      {active === "storage" && (
+        <StorageSettingsSheet
+          open
+          seed={settings ? wizardSeed("storage", settings) : undefined}
+          onClose={() => setActive(null)}
+          onSave={(payload) => saveModule("storage", payload)}
+        />
+      )}
       {active === "kanban" && (
         <KanbanSettingsSheet
           open
@@ -178,7 +188,7 @@ function SettingsPage() {
           onSave={(payload) => saveModule("kanban", payload)}
         />
       )}
-      {config && active && active !== "email" && active !== "kanban" && active !== "automacoes" && (
+      {config && active && active !== "email" && active !== "storage" && active !== "kanban" && active !== "automacoes" && (
         <SettingsWizard
           key={active}
           open={!!active}

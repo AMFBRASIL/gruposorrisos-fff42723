@@ -40,6 +40,19 @@ function LotesPage() {
   return (
     <AppShell title="Lotes e Validades" subtitle="Ordenado pelo vencimento mais próximo" primaryAction={ses.can("estoque.movimentar") ? <Button size="sm" onClick={() => setOpen(true)}><Plus className="h-4 w-4 mr-1" />Novo Lote</Button> : null}>
       <div className="p-4 md:p-8 space-y-4">
+        {ses.can("estoque.movimentar") && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold">Registro de lote</div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Abre em painel lateral para conferir material, validade e alerta FEFO antes de gravar.
+              </p>
+            </div>
+            <Button size="sm" onClick={() => setOpen(true)}>
+              <Plus className="h-4 w-4 mr-1" />Novo Lote
+            </Button>
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <StockStat label="Lotes vencidos" value={exp} icon={CalendarX} tone="destructive" />
           <StockStat label="Vencem em até 60 dias" value={soon} icon={CalendarClock} tone="warning" />

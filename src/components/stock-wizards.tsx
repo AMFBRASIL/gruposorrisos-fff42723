@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { usePurchasing } from "@/lib/purchasing";
 import { WizardShell, WizardFooter, OptionCard, FieldLabel, ReviewGrid, selectCls } from "@/components/erp-wizard";
-import { useStock, materials, categories, clinics, getMaterial, getClinic, balanceOf, brl, addMaterial, updateMaterial, registerMovements, createTransfer, addLot, useStockSession, submitInventory, useAdvancedStock, type MovementType } from "@/lib/stock-live";
+import { useStock, materials, categories, clinics, getMaterial, getClinic, balanceOf, brl, daysUntil, addMaterial, updateMaterial, registerMovements, createTransfer, addLot, useStockSession, submitInventory, useAdvancedStock, type MovementType } from "@/lib/stock-live";
 import type { Material } from "@/lib/stock";
 import { StockCodeScanner } from './stock-code-scanner';
 import { MovementReview } from './movement-review';
@@ -1384,25 +1384,373 @@ export function NewTransferWizard({ open, onClose }: { open: boolean; onClose: (
   );
 }
 
+const LOT_HERO_SVG = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 260'><defs><radialGradient id='a' cx='82%' cy='18%' r='60%'><stop offset='0%' stop-color='#38bdf8' stop-opacity='0.34'/><stop offset='100%' stop-color='#0f172a' stop-opacity='0'/></radialGradient><radialGradient id='b' cx='14%' cy='90%' r='55%'><stop offset='0%' stop-color='#14b8a6' stop-opacity='0.28'/><stop offset='100%' stop-color='#0f172a' stop-opacity='0'/></radialGradient><pattern id='g' width='36' height='36' patternUnits='userSpaceOnUse'><path d='M 36 0 L 0 0 0 36' fill='none' stroke='rgba(255,255,255,0.06)' stroke-width='1'/></pattern></defs><rect width='900' height='260' fill='#020617'/><rect width='900' height='260' fill='url(#g)'/><rect width='900' height='260' fill='url(#a)'/><rect width='900' height='260' fill='url(#b)'/></svg>`,
+)}")`;
+
 export function NewLotWizard({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const vis = useVisibleClinics();
+  const stock = useStock();
+  const advanced = useAdvancedStock();
+  const ses = useStockSession();
+  const vis = useVisibleClinics().filter((c) => ses.can("estoque.movimentar", c.id));
+  const controlled = materials.filter((m) => m.lotControl);
+  const lotMaterials = controlled.length ? controlled : materials;
   const [step, setStep] = useState(0);
-  const [materialId, setMaterial] = useState(materials.find(m => m.lotControl)?.id ?? materials[0]?.id ?? "");
+  const [materialId, setMaterial] = useState(lotMaterials[0]?.id ?? "");
   const [clinicId, setClinic] = useState(vis[0]?.id ?? clinics[0]?.id ?? "");
-  const [lot, setLot] = useState(""); const [expires, setExpires] = useState("2027-06-30"); const [qty, setQty] = useState(10);
-  const steps = [{ title: "Material", desc: "Item com controle de lote", icon: Package }, { title: "Lote e validade", desc: "Número, data e quantidade", icon: Hash }, { title: "Revisão", desc: "Confirme o lote", icon: CalendarClock }];
-  const finish = () => { void addLot({ materialId, clinicId, lot, expires, qty }).then(e => { if (e) return toast.error(e); toast.success("Lote registrado"); onClose(); }); };
+  const [lot, setLot] = useState("");
+  const [expires, setExpires] = useState("");
+  const [qty, setQty] = useState(10);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const material = getMaterial(materialId);
+  const clinic = getClinic(clinicId);
+  const daysLeft = expires ? daysUntil(expires) : null;
+  const alertDays = advanced.alertDays;
+  const expiryTone =
+    daysLeft === null
+      ? null
+      : daysLeft < 0
+        ? { label: "Já vencido", className: "bg-destructive/10 text-destructive border-destructive/30" }
+        : daysLeft <= alertDays
+          ? { label: `Entra em alerta (${daysLeft} dias)`, className: "bg-warning/10 text-warning border-warning/30" }
+          : { label: `Válido · ${daysLeft} dias`, className: "bg-success/10 text-success border-success/30" };
+
+  const existingLots = stock.lots.filter((l) => l.materialId === materialId && l.clinicId === clinicId && l.qty > 0);
+  const sameLot = existingLots.find((l) => l.lot.trim().toLowerCase() === lot.trim().toLowerCase());
+  const balance = balanceOf(stock, materialId, clinicId);
+  const estimatedValue = qty * material.cost;
+
+  const steps = [
+    { title: "Material", desc: "Item com rastreio de lote", icon: Package },
+    { title: "Lote e validade", desc: "Filial, número, data e qtd.", icon: Hash },
+    { title: "Revisão", desc: "Confirmar registro", icon: CalendarClock },
+  ];
+  const progressPct = Math.round(((step + 1) / steps.length) * 100);
+
+  const filteredMaterials = lotMaterials.filter((m) => {
+    const needle = query.trim().toLowerCase();
+    return !needle || `${m.name} ${m.code} ${m.sku}`.toLowerCase().includes(needle);
+  });
+
+  const canNext =
+    step === 0
+      ? Boolean(materialId)
+      : step === 1
+        ? Boolean(clinicId) && lot.trim().length > 0 && Boolean(expires) && qty > 0 && (daysLeft === null || daysLeft >= 0)
+        : Boolean(materialId) && Boolean(clinicId) && lot.trim().length > 0 && Boolean(expires) && qty > 0;
+
+  const finish = () => {
+    if (busy || !canNext) return;
+    setBusy(true);
+    void addLot({ materialId, clinicId, lot: lot.trim(), expires, qty }).then((error) => {
+      setBusy(false);
+      if (error) return toast.error(error);
+      toast.success("Lote registrado");
+      onClose();
+    });
+  };
+
   return (
-    <WizardShell open={open} onClose={onClose} badge="Novo lote" headline={<>Validade sob controle,<br /><span className="opacity-60">zero desperdício.</span></>} sub="Registre lotes para alertas de vencimento por filial." steps={steps} step={step} setStep={setStep}
-      footer={<WizardFooter step={step} last={2} onClose={onClose} setStep={setStep} onFinish={finish} finishLabel="Registrar lote" canNext={step !== 1 || (lot.trim().length > 0 && qty > 0)} />}>
-      {step === 0 && <MaterialPicker value={materialId} onChange={setMaterial} clinicId={clinicId} />}
-      {step === 1 && <div className="grid md:grid-cols-2 gap-4">
-        <div className="space-y-1"><Label>Filial</Label><select className={selectCls} value={clinicId} onChange={e => setClinic(e.target.value)}>{vis.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-        <div className="space-y-1"><Label>Número do lote</Label><Input autoFocus value={lot} onChange={e => setLot(e.target.value)} placeholder="Ex.: L2701" /></div>
-        <div className="space-y-1"><Label>Validade</Label><Input type="date" value={expires} onChange={e => setExpires(e.target.value)} /></div>
-        <div className="space-y-1"><Label>Quantidade</Label><Input type="number" min={1} value={qty} onChange={e => setQty(Number(e.target.value))} /></div>
-      </div>}
-      {step === 2 && <ReviewGrid items={[["Material", getMaterial(materialId).name], ["Filial", getClinic(clinicId).name], ["Lote", lot || "—"], ["Validade", expires.split("-").reverse().join("/")], ["Quantidade", String(qty)]]} />}
-    </WizardShell>
+    <Sheet open={open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
+      <SheetContent side="right" className="w-full sm:max-w-[1020px] p-0 flex flex-col gap-0 overflow-hidden bg-background">
+        <div
+          className="relative shrink-0 bg-slate-950 text-white px-6 py-5 border-b border-white/10"
+          style={{ backgroundImage: LOT_HERO_SVG, backgroundSize: "cover", backgroundPosition: "center" }}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4 pr-8">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-200">
+                  <CalendarClock className="h-3.5 w-3.5" /> Novo lote
+                </span>
+                <span className="inline-flex items-center rounded-full bg-teal-500/15 border border-teal-400/25 px-2.5 py-0.5 text-[11px] font-medium text-teal-200">
+                  FEFO · alerta em {alertDays} dias
+                </span>
+              </div>
+              <SheetTitle className="text-xl font-bold tracking-tight text-white">
+                Validade sob controle, zero desperdício
+              </SheetTitle>
+              <SheetDescription className="text-xs text-slate-300">
+                Registre lote e validade por filial para alertas e saída FEFO nas operações.
+              </SheetDescription>
+            </div>
+            <div className="text-right shrink-0 text-xs font-medium text-slate-300">
+              Etapa {step + 1} de {steps.length} · {progressPct}%
+            </div>
+          </div>
+          <div className="mt-4 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-sky-400 to-teal-300 transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {vis.length === 0 ? (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+            <MapPin className="h-10 w-10 text-muted-foreground" />
+            <div className="text-base font-semibold">Sem permissão para movimentar estoque</div>
+            <p className="text-sm text-muted-foreground max-w-md">
+              Seu perfil não pode registrar lotes nas filiais visíveis.
+            </p>
+            <Button variant="outline" onClick={onClose}>Fechar</Button>
+          </div>
+        ) : (
+          <>
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+              <aside className="w-full md:w-[270px] shrink-0 max-h-[30dvh] md:max-h-none border-b md:border-b-0 md:border-r border-border bg-muted/20 p-4 flex flex-col justify-between gap-4 overflow-y-auto">
+                <nav className="space-y-1.5">
+                  <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Etapas do lote
+                  </div>
+                  {steps.map((item, idx) => {
+                    const Icon = item.icon;
+                    const active = idx === step;
+                    const done = idx < step;
+                    return (
+                      <button
+                        key={item.title}
+                        type="button"
+                        disabled={idx > step && !canNext}
+                        onClick={() => setStep(idx)}
+                        className={`w-full text-left rounded-xl px-3 py-2.5 transition-all flex items-start gap-3 border disabled:opacity-45 ${
+                          active
+                            ? "bg-background border-primary/40 shadow-sm"
+                            : done
+                              ? "bg-background/60 border-transparent hover:border-border"
+                              : "border-transparent text-muted-foreground hover:bg-background/40"
+                        }`}
+                      >
+                        <div
+                          className={`mt-0.5 h-7 w-7 rounded-lg flex items-center justify-center shrink-0 ${
+                            active
+                              ? "bg-primary text-primary-foreground"
+                              : done
+                                ? "bg-emerald-500/15 text-emerald-600"
+                                : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {done ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold leading-tight">{item.title}</div>
+                          <div className="text-xs text-muted-foreground mt-0.5">{item.desc}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div className="rounded-xl border border-border bg-background p-3.5 space-y-2 text-xs">
+                  <div className="font-semibold uppercase tracking-wider text-[10px] text-muted-foreground">Resumo</div>
+                  <div className="flex justify-between gap-2 text-muted-foreground">
+                    <span>Material</span>
+                    <span className="font-medium text-foreground truncate max-w-[140px]">{material.name || "—"}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 text-muted-foreground">
+                    <span>Filial</span>
+                    <span className="font-medium text-foreground truncate max-w-[140px]">{clinic.name || "—"}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 text-muted-foreground">
+                    <span>Lote</span>
+                    <span className="font-medium text-foreground">{lot.trim() || "—"}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 text-muted-foreground">
+                    <span>Qtd.</span>
+                    <span className="font-medium text-foreground">{qty} {material.unit}</span>
+                  </div>
+                  <div className="pt-1.5 border-t border-border flex justify-between gap-2">
+                    <span className="text-foreground font-medium">Valor est.</span>
+                    <span className="font-bold text-primary">{brl(estimatedValue)}</span>
+                  </div>
+                </div>
+              </aside>
+
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
+                  {step === 0 && (
+                    <>
+                      <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div>
+                          <h3 className="text-base font-semibold">Selecione o material</h3>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Preferência para itens com controle de lote ativo no cadastro.
+                          </p>
+                        </div>
+                        <div className="relative w-full sm:w-72">
+                          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                          <Input className="pl-9" placeholder="Código, SKU ou nome" value={query} onChange={(e) => setQuery(e.target.value)} />
+                        </div>
+                      </div>
+                      <div className="grid sm:grid-cols-2 gap-2 max-h-[52vh] overflow-y-auto pr-1">
+                        {filteredMaterials.map((m) => {
+                          const selected = m.id === materialId;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setMaterial(m.id)}
+                              className={`text-left rounded-xl border p-3.5 transition-all ${
+                                selected
+                                  ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                                  : "border-border bg-card hover:border-primary/40"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-sm font-semibold truncate">{m.name}</div>
+                                  <div className="text-xs text-muted-foreground mt-0.5">
+                                    {m.code} · saldo {balanceOf(stock, m.id, clinicId)} {m.unit}
+                                  </div>
+                                </div>
+                                {m.lotControl && (
+                                  <Badge variant="outline" className="shrink-0 text-[10px]">Lote</Badge>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                        {!filteredMaterials.length && (
+                          <div className="sm:col-span-2 rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+                            Nenhum material encontrado.
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {step === 1 && (
+                    <>
+                      <div>
+                        <h3 className="text-base font-semibold">Dados do lote</h3>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Informe filial, número, validade e quantidade física deste lote.
+                        </p>
+                      </div>
+                      <div className="grid md:grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="lot-branch">Filial</Label>
+                          <select
+                            id="lot-branch"
+                            className={selectCls}
+                            value={clinicId}
+                            onChange={(e) => setClinic(e.target.value)}
+                          >
+                            {vis.map((c) => (
+                              <option key={c.id} value={c.id}>{c.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="lot-number">Número do lote</Label>
+                          <Input id="lot-number" autoFocus value={lot} onChange={(e) => setLot(e.target.value)} placeholder="Ex.: L2701" />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="lot-expires">Validade</Label>
+                          <Input id="lot-expires" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
+                          {expiryTone && (
+                            <Badge variant="outline" className={expiryTone.className}>{expiryTone.label}</Badge>
+                          )}
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="lot-qty">Quantidade</Label>
+                          <Input
+                            id="lot-qty"
+                            type="number"
+                            min={1}
+                            value={qty}
+                            onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid sm:grid-cols-3 gap-3">
+                        <div className="rounded-xl border border-border bg-card px-4 py-3">
+                          <div className="text-xs text-muted-foreground">Saldo atual na filial</div>
+                          <div className="text-lg font-semibold mt-1">{balance} {material.unit}</div>
+                        </div>
+                        <div className="rounded-xl border border-border bg-card px-4 py-3">
+                          <div className="text-xs text-muted-foreground">Lotes ativos neste item</div>
+                          <div className="text-lg font-semibold mt-1">{existingLots.length}</div>
+                        </div>
+                        <div className="rounded-xl border border-border bg-card px-4 py-3">
+                          <div className="text-xs text-muted-foreground">Valor estimado</div>
+                          <div className="text-lg font-semibold mt-1 text-primary">{brl(estimatedValue)}</div>
+                        </div>
+                      </div>
+
+                      {sameLot && (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-950 dark:text-amber-100">
+                          Já existe o lote <span className="font-semibold">{sameLot.lot}</span> nesta filial
+                          ({sameLot.qty} {material.unit} · val. {sameLot.expires.split("-").reverse().join("/")}). Confira se não está duplicando.
+                        </div>
+                      )}
+                      {daysLeft !== null && daysLeft < 0 && (
+                        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+                          Não é permitido registrar lote com validade já vencida.
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {step === 2 && (
+                    <>
+                      <div>
+                        <h3 className="text-base font-semibold">Conferência final</h3>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Ao confirmar, o lote entra no controle de validade da filial selecionada.
+                        </p>
+                      </div>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        {[
+                          ["Material", material.name],
+                          ["Código", material.code],
+                          ["Filial", clinic.name],
+                          ["Lote", lot.trim()],
+                          ["Validade", expires.split("-").reverse().join("/")],
+                          ["Quantidade", `${qty} ${material.unit}`],
+                          ["Valor estimado", brl(estimatedValue)],
+                          ["Situação", expiryTone?.label ?? "—"],
+                        ].map(([label, value]) => (
+                          <div key={label} className="rounded-xl border border-border bg-card px-4 py-3">
+                            <div className="text-xs text-muted-foreground">{label}</div>
+                            <div className="text-sm font-semibold mt-1 break-words">{value}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="shrink-0 border-t border-border bg-muted/10 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+                  <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancelar</Button>
+                  <div className="flex items-center gap-2">
+                    {step > 0 && (
+                      <Button type="button" variant="outline" disabled={busy} onClick={() => setStep(step - 1)}>
+                        <ArrowLeft className="h-4 w-4 mr-1.5" />
+                        Voltar
+                      </Button>
+                    )}
+                    {step < 2 ? (
+                      <Button type="button" disabled={!canNext || busy} onClick={() => setStep(step + 1)}>
+                        Continuar
+                        <ArrowRight className="h-4 w-4 ml-1.5" />
+                      </Button>
+                    ) : (
+                      <Button type="button" disabled={!canNext || busy} onClick={finish}>
+                        {busy ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
+                        Registrar lote
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }

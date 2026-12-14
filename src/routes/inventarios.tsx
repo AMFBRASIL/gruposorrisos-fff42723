@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { StockStat, ChartCard, tooltipStyle, axisProps } from "@/components/stock-ui";
 import { NewInventoryWizard, getInventoryDrafts, upsertInventoryDraft, type InventoryDraft } from "@/components/stock-wizards";
 import { buildInventoryDraftCounts, type LegacyInventoryRow } from "@/lib/inventory-import";
+import { tryUploadStorageFile } from "@/lib/storage";
 import { useStock, getClinic, brl, daysUntil, clinics, materials, useStockSession } from "@/lib/stock-live";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
 import { Plus, ClipboardCheck, Target, TrendingDown, TrendingUp, CalendarClock, Building2, FileDown, Loader2 } from "lucide-react";
@@ -66,6 +67,8 @@ function InvPage() {
         savedAt: new Date().toISOString(),
       };
       upsertInventoryDraft(draft);
+      const payload = new Blob([JSON.stringify(rows)], { type: "application/json" });
+      const archived = await tryUploadStorageFile("inventario", payload, `inventario-legado-${importBranchId}.json`);
       setDraftTick((n) => n + 1);
       setImportOpen(false);
       setActiveDraft(draft);
@@ -73,6 +76,7 @@ function InvPage() {
       toast.success(
         `Rascunho criado · ${report.filled} contagens importadas (estoque não alterado)`,
       );
+      if (archived) toast.message(`JSON arquivado no storage (${archived.provider}).`);
       if (report.conflicts.length || report.unmatched.length || report.ambiguousMaterials.length) {
         toast.message(
           `Revisar: ${report.conflicts.length} conflito(s), ${report.unmatched.length} código(s) sem material, ${report.ambiguousMaterials.length} ambíguo(s)`,

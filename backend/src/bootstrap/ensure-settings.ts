@@ -67,6 +67,10 @@ export async function ensureSettings(pool: Pool, log: (message: string) => void)
       backup_frequency VARCHAR(16) NOT NULL DEFAULT 'diario',
       backup_retention_days SMALLINT UNSIGNED NOT NULL DEFAULT 30,
       backup_time CHAR(5) NOT NULL DEFAULT '03:00',
+      storage_provider VARCHAR(32) NOT NULL DEFAULT 's3',
+      storage_public JSON NULL,
+      storage_secrets TEXT NULL,
+      storage_active TINYINT NOT NULL DEFAULT 0,
       touched JSON NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
@@ -130,6 +134,22 @@ export async function ensureSettings(pool: Pool, log: (message: string) => void)
   );
   if (!kanbanCols.length) {
     await pool.query("ALTER TABLE platform_settings ADD COLUMN kanban_columns JSON NULL");
+  }
+
+  for (const column of [
+    ["storage_provider", "VARCHAR(32) NOT NULL DEFAULT 's3'"],
+    ["storage_public", "JSON NULL"],
+    ["storage_secrets", "TEXT NULL"],
+    ["storage_active", "TINYINT NOT NULL DEFAULT 0"],
+  ] as const) {
+    const [exists] = await pool.query<RowDataPacket[]>(
+      `SELECT 1 AS ok FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'platform_settings' AND COLUMN_NAME = ? LIMIT 1`,
+      [column[0]],
+    );
+    if (!exists.length) {
+      await pool.query(`ALTER TABLE platform_settings ADD COLUMN ${column[0]} ${column[1]}`);
+    }
   }
 
   log("Configurações verificadas.");

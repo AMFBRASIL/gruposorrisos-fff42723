@@ -21,11 +21,16 @@ type MailPublic = {
   region?: string;
 };
 
-const text = (value: unknown) => (typeof value === "string" ? value : "");
+const text = (value: unknown) => {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Buffer.isBuffer(value)) return value.toString("utf8");
+  return "";
+};
 
 function flag(value: unknown, fallback = false) {
   if (value == null) return fallback;
-  return Number(value) === 1;
+  return Number(value) === 1 || value === true || value === "1";
 }
 
 function jsonList(value: unknown): string[] {
@@ -212,6 +217,44 @@ export class SettingsRepository {
         };
       })(),
       integrations: { active: items.filter((item) => item.active).length, items },
+      storage: (() => {
+        const publicConfig = readJson<Record<string, unknown>>(platform.storage_public) ?? {};
+        const secrets = this.openSecrets(text(platform.storage_secrets)) as Record<string, Record<string, string>>;
+        const provedor = text(platform.storage_provider) || "s3";
+        const slot = secrets[provedor] ?? {};
+        const rawKey = text(slot.accessKey);
+        const maskedKey = rawKey.length > 8
+          ? `${rawKey.slice(0, 4)}••••••••${rawKey.slice(-4)}`
+          : rawKey.length > 0
+            ? "••••••••"
+            : "";
+        return {
+          provedor,
+          endpoint: text(publicConfig.endpoint),
+          region: text(publicConfig.region) || "us-east-1",
+          bucket: text(publicConfig.bucket),
+          prefix: text(publicConfig.prefix) || "gruposorrisos/",
+          publicUrl: text(publicConfig.publicUrl),
+          projectId: text(publicConfig.projectId),
+          container: text(publicConfig.container),
+          accountName: text(publicConfig.accountName),
+          rootPath: text(publicConfig.rootPath),
+          clientId: text(publicConfig.clientId) || text(slot.clientId),
+          ativo: flag(platform.storage_active),
+          publico: publicConfig.publico === true || publicConfig.publico === 1 || publicConfig.publico === "1",
+          criptografia: publicConfig.criptografia !== false && publicConfig.criptografia !== 0 && publicConfig.criptografia !== "0",
+          versionamento: publicConfig.versionamento === true || publicConfig.versionamento === 1 || publicConfig.versionamento === "1",
+          anexosPedidos: publicConfig.anexosPedidos !== false && publicConfig.anexosPedidos !== 0 && publicConfig.anexosPedidos !== "0",
+          nfe: publicConfig.nfe !== false && publicConfig.nfe !== 0 && publicConfig.nfe !== "0",
+          inventario: publicConfig.inventario !== false && publicConfig.inventario !== 0 && publicConfig.inventario !== "0",
+          documentos: publicConfig.documentos !== false && publicConfig.documentos !== 0 && publicConfig.documentos !== "0",
+          avatares: publicConfig.avatares === true || publicConfig.avatares === 1 || publicConfig.avatares === "1",
+          backup: publicConfig.backup === true || publicConfig.backup === 1 || publicConfig.backup === "1",
+          chaveCadastrada: maskedKey,
+          segredoCadastrado: Boolean(slot.secretKey || slot.accountKey || slot.connectionString || slot.clientSecret),
+          tokenCadastrado: Boolean(slot.token || slot.refreshToken),
+        };
+      })(),
       ai: {
         modo: text(platform.ai_mode) || "equilibrado",
         assistente: flag(platform.ai_assistant, true),
@@ -235,6 +278,20 @@ export class SettingsRepository {
       snapshot.integrations = { active: snapshot.integrations.active, items: [] };
       snapshot.api = { ambiente: "producao", nome: "" };
       snapshot.security = { ...snapshot.security, sso: false, alertas: true };
+      snapshot.storage = {
+        ...snapshot.storage,
+        endpoint: "",
+        bucket: "",
+        container: "",
+        accountName: "",
+        rootPath: "",
+        projectId: "",
+        publicUrl: "",
+        clientId: "",
+        chaveCadastrada: "",
+        segredoCadastrado: false,
+        tokenCadastrado: false,
+      };
       snapshot.touched = { account: snapshot.touched.account, platform: [] };
     }
     return snapshot;
@@ -508,6 +565,30 @@ export class SettingsRepository {
       mail_status: input.status,
       mail_last_error: input.error,
     }, actorId, ip, "Atualizou o serviço de e-mail");
+  }
+
+  async readStorageBundle() {
+    const platform = await this.platformRow();
+    return {
+      provedor: text(platform.storage_provider) || "s3",
+      public: readJson<Record<string, unknown>>(platform.storage_public) ?? {},
+      secrets: this.openSecrets(text(platform.storage_secrets)) as Record<string, Record<string, string>>,
+      ativo: flag(platform.storage_active),
+    };
+  }
+
+  async writeStorage(actorId: string, input: {
+    provedor: string;
+    public: Record<string, string | boolean>;
+    secrets: Record<string, Record<string, string>>;
+    ativo: boolean;
+  }, ip: string | null) {
+    await this.touchPlatform("storage", {
+      storage_provider: input.provedor,
+      storage_public: input.public,
+      storage_secrets: sealSecret(this.secret, JSON.stringify(input.secrets)),
+      storage_active: input.ativo ? 1 : 0,
+    }, actorId, ip, "Atualizou o storage de documentos");
   }
 
   async automationFor(trigger: string) {
