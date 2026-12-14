@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
@@ -72,6 +72,7 @@ function badgeFor(section: Section, integrations: number | undefined) {
 }
 
 function SettingsPage() {
+  const navigate = useNavigate();
   const [active, setActive] = useState<SectionId | null>(null);
   const [stagesOpen, setStagesOpen] = useState(false);
   const session = useProcurementSession();
@@ -116,7 +117,14 @@ function SettingsPage() {
                   return (
                     <button
                       key={s.id}
-                      onClick={() => setActive(s.id)}
+                      type="button"
+                      onClick={() => {
+                        if (s.id === "automacoes") {
+                          void navigate({ to: "/automacoes" });
+                          return;
+                        }
+                        setActive(s.id);
+                      }}
                       className="group relative text-left rounded-lg border border-border bg-card p-5 transition-all hover:border-primary/50 hover:bg-accent/30 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
                     >
                       <div className="flex items-start gap-4">
@@ -170,7 +178,7 @@ function SettingsPage() {
           onSave={(payload) => saveModule("kanban", payload)}
         />
       )}
-      {config && active && active !== "email" && active !== "kanban" && (
+      {config && active && active !== "email" && active !== "kanban" && active !== "automacoes" && (
         <SettingsWizard
           key={active}
           open={!!active}
